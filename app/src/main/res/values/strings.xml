@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Solo System</string>
+    <string name="system_online_tag">[SYSTEM ONLINE]</string>
+    <string name="player_detected_tag">[PLAYER DETECTED]</string>
+    <string name="journey_begins_tag">[YOUR JOURNEY BEGINS NOW.]</string>
+    <string name="nav_status">STATUS</string>
+    <string name="nav_quests">QUESTS</string>
+    <string name="nav_lock_in">LOCK-IN</string>
+    <string name="nav_ai">SYSTEM AI</string>
+    <string name="nav_analytics">STATS</string>
+    <string name="notif_channel_daily">Daily Quest Reminders</string>
+    <string name="notif_channel_focus">Focus Timer Alerts</string>
+    <string name="notif_channel_deadline">Deadlines &amp; Daily Reset</string>
+    <string name="notif_channel_streak">Streak &amp; Rank Updates</string>
+</resources>
