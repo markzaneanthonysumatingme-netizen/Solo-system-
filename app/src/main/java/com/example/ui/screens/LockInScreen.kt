@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -71,6 +72,7 @@ fun LockInScreen(
     onSelectAttribute: (AttributeType) -> Unit,
     onToggleTimer: () -> Unit,
     onResetTimer: () -> Unit,
+    onStartBreak: () -> Unit,
     onFinishEarly: () -> Unit
 ) {
     val palette = SoloColors
@@ -78,8 +80,10 @@ fun LockInScreen(
     val focusedToday = sessions.filter { it.epochDay == today }.sumOf { it.completedMinutes }
     val targetProgress = (focusedToday.toFloat() / player.dailyFocusTargetMinutes.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
 
-    val totalSeconds = (timerState.plannedMinutes * 60).coerceAtLeast(1)
-    val timerProgress = (timerState.remainingSeconds.toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
+    val isBreak = timerState.isBreakPhase
+    val totalSeconds = (if (isBreak) timerState.mode.breakMinutes else timerState.plannedMinutes) * 60
+    val safeTotalSeconds = totalSeconds.coerceAtLeast(1)
+    val timerProgress = (timerState.remainingSeconds.toFloat() / safeTotalSeconds.toFloat()).coerceIn(0f, 1f)
     val mins = timerState.remainingSeconds / 60
     val secs = timerState.remainingSeconds % 60
     val rewardPreview = ProgressionCalculator.calculateFocusExp(timerState.plannedMinutes)
@@ -176,9 +180,9 @@ fun LockInScreen(
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = timerState.mode.label.uppercase(),
+                                text = if (isBreak) "RECHARGE BREAK" else timerState.mode.label.uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = palette.secondary
+                                color = if (isBreak) palette.success else palette.secondary
                             )
                             Text(
                                 text = String.format(Locale.US, "%02d:%02d", mins, secs),
@@ -186,9 +190,9 @@ fun LockInScreen(
                                 color = palette.textPrimary
                             )
                             Text(
-                                text = "+$rewardPreview EXP • ${timerState.targetAttribute.code}",
+                                text = if (isBreak) "Rest eyes & hydrate" else "+$rewardPreview EXP • ${timerState.targetAttribute.code}",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = palette.primary
+                                color = if (isBreak) palette.success else palette.primary
                             )
                         }
                     }
@@ -262,7 +266,7 @@ fun LockInScreen(
                         }
                     }
 
-                    if (timerState.remainingSeconds < totalSeconds) {
+                    if (!isBreak && timerState.remainingSeconds < safeTotalSeconds) {
                         Spacer(Modifier.height(10.dp))
                         OutlinedButton(
                             onClick = onFinishEarly,
@@ -284,6 +288,32 @@ fun LockInScreen(
                                 text = "Complete & Log Elapsed Time",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = palette.success
+                            )
+                        }
+                    }
+
+                    if (!timerState.isRunning && !isBreak) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = onStartBreak,
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, palette.borderSubtle),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("timer_start_break_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Coffee,
+                                contentDescription = null,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Take ${timerState.mode.breakMinutes}m Break",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.textSecondary
                             )
                         }
                     }

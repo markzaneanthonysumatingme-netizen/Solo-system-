@@ -21,13 +21,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,7 +43,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -75,16 +77,21 @@ fun StatusScreen(
     onOpenAvatarPicker: () -> Unit,
     onOpenThemePicker: () -> Unit,
     onOpenQuests: () -> Unit,
-    onOpenAi: () -> Unit,
+    onOpenFocus: () -> Unit,
     onOpenStats: () -> Unit
 ) {
     val palette = SoloColors
+    val haptics = LocalHapticFeedback.current
     val expNeeded = ProgressionCalculator.expRequiredForLevel(player.level)
     val expProgress = (player.currentExp.toFloat() / expNeeded.toFloat()).coerceIn(0f, 1f)
     val rank = player.rank
     val nextRank = Rank.nextRank(rank)
+    val hunterClass = ProgressionCalculator.deriveHunterClass(player)
+    val powerScore = ProgressionCalculator.calculatePowerScore(player)
     val auraColor = auraAccentColor(equippedAuraId, palette.primary)
     val dailyQuests = quests.filter { it.categoryEnum == QuestCategory.DAILY && !it.isRecoveryQuest }
+    val dailyDoneCount = dailyQuests.count { it.isCompleted }
+    val dailyProgress = if (dailyQuests.isNotEmpty()) dailyDoneCount.toFloat() / dailyQuests.size.toFloat() else 0f
     val recoveryQuests = quests.filter { it.isRecoveryQuest && !it.isCompleted }
 
     LazyColumn(
@@ -222,6 +229,39 @@ fun StatusScreen(
                             trackColor = Color.White.copy(alpha = 0.16f),
                             height = 9.dp
                         )
+
+                        Spacer(Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                color = Color(hunterClass.colorHex).copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, Color(hunterClass.colorHex).copy(alpha = 0.45f)),
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "CLASS: ${hunterClass.name.uppercase()}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(hunterClass.colorHex),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                            Surface(
+                                color = Color.White.copy(alpha = 0.10f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "PWR $powerScore",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFF8FAFC),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -381,7 +421,10 @@ fun StatusScreen(
                                     attribute = attr,
                                     value = player.statValue(attr),
                                     canUpgrade = player.availableStatPoints > 0,
-                                    onUpgrade = { onAllocateStat(attr) },
+                                    onUpgrade = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onAllocateStat(attr)
+                                    },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -391,23 +434,57 @@ fun StatusScreen(
             }
         }
 
-        // Daily Quest Preview
+        // Daily Quest Preview + Sweep Bonus Bar
         item {
-            SystemHeaderTag(
-                label = "DAILY PROTOCOL",
-                trailing = {
-                    TextButton(
-                        onClick = onOpenQuests,
-                        modifier = Modifier.height(48.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SystemHeaderTag(
+                    label = "DAILY PROTOCOL",
+                    trailing = {
+                        TextButton(
+                            onClick = onOpenQuests,
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Text(
+                                text = "VIEW ALL →",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.primary
+                            )
+                        }
+                    }
+                )
+                if (dailyQuests.isNotEmpty()) {
+                    HoloPanel(
+                        accentColor = if (dailyDoneCount == dailyQuests.size) palette.success else palette.primary,
+                        contentPadding = 12.dp,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "VIEW ALL →",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.primary
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "$dailyDoneCount / ${dailyQuests.size} dailies cleared",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.textPrimary
+                                )
+                                Text(
+                                    text = if (dailyDoneCount == dailyQuests.size) "Sweep Bonus Claimed!" else "All Clear: +100 EXP",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (dailyDoneCount == dailyQuests.size) palette.success else palette.tertiary
+                                )
+                            }
+                            GlowingProgressBar(
+                                progress = dailyProgress,
+                                startColor = if (dailyDoneCount == dailyQuests.size) palette.success else palette.primary,
+                                endColor = palette.secondary,
+                                height = 6.dp
+                            )
+                        }
                     }
                 }
-            )
+            }
         }
 
         items(dailyQuests.take(4), key = { it.id }) { quest ->
@@ -416,7 +493,10 @@ fun StatusScreen(
                 contentPadding = 12.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(enabled = !quest.isCompleted) { onCompleteQuest(quest) }
+                    .clickable(enabled = !quest.isCompleted) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onCompleteQuest(quest)
+                    }
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -450,7 +530,7 @@ fun StatusScreen(
             }
         }
 
-        // Quick Actions Footer: System AI & Analytics
+        // Quick Actions Footer: Focus Timer & Analytics
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -461,24 +541,24 @@ fun StatusScreen(
                     contentPadding = 14.dp,
                     modifier = Modifier
                         .weight(1f)
-                        .clickable(onClick = onOpenAi)
-                        .testTag("quick_ai_card")
+                        .clickable(onClick = onOpenFocus)
+                        .testTag("quick_focus_card")
                 ) {
                     Column {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = "System AI",
+                            imageVector = Icons.Rounded.Timer,
+                            contentDescription = "Focus Timer",
                             tint = palette.secondary,
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "System AI",
+                            text = "Focus Timer",
                             style = MaterialTheme.typography.titleLarge,
                             color = palette.textPrimary
                         )
                         Text(
-                            text = "Analyze & generate quests",
+                            text = "Deep work & bonus EXP",
                             style = MaterialTheme.typography.bodyMedium,
                             color = palette.textSecondary
                         )

@@ -36,16 +36,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,8 +58,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,8 +70,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.notifications.NotificationHelper
@@ -79,26 +79,24 @@ import com.example.ui.components.LevelUpOverlay
 import com.example.ui.components.QuestToastBanner
 import com.example.ui.components.SystemBackground
 import com.example.ui.components.ThemePickerDialog
-import com.example.ui.screens.AnalyticsScreen
-import com.example.ui.screens.LockInScreen
-import com.example.ui.screens.QuestsScreen
-import com.example.ui.screens.StatusScreen
-import com.example.ui.screens.SystemAiScreen
+import com.example.ui.components.VictoryOverlay
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.InventoryHubScreen
+import com.example.ui.screens.ProfileHubScreen
+import com.example.ui.screens.QuestsHubScreen
+import com.example.ui.screens.TrainingHubScreen
 import com.example.ui.theme.GlassSurfaceStyle
 import com.example.ui.theme.SoloColors
 import com.example.ui.theme.SoloSystemTheme
 import com.example.ui.theme.SoloThemeStyle
 import com.example.ui.viewmodel.AppTab
 import com.example.ui.viewmodel.MainViewModel
-import com.example.ui.viewmodel.SystemAiViewModel
-import com.example.util.configureAppCheck
+import com.example.ui.viewmodel.RpgViewModel
+import com.example.util.SoundManager
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // Configure Firebase App Check with launch intent BEFORE UI or ViewModels.
-        configureAppCheck(this, intent)
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -124,14 +122,19 @@ class MainActivity : ComponentActivity() {
             )
         }
     }
+
+    override fun onPause() {
+        super.onPause()
+        SoundManager.onPause()
+    }
 }
 
 private fun tabIcons(tab: AppTab): Pair<ImageVector, ImageVector> = when (tab) {
-    AppTab.STATUS -> Icons.Rounded.Shield to Icons.Outlined.Shield
+    AppTab.HOME -> Icons.Rounded.Home to Icons.Outlined.Home
     AppTab.QUESTS -> Icons.Rounded.CheckCircle to Icons.Outlined.CheckCircle
-    AppTab.LOCK_IN -> Icons.Rounded.Timer to Icons.Outlined.Timer
-    AppTab.AI -> Icons.Rounded.AutoAwesome to Icons.Outlined.AutoAwesome
-    AppTab.STATS -> Icons.Rounded.BarChart to Icons.Outlined.BarChart
+    AppTab.TRAINING -> Icons.Rounded.FitnessCenter to Icons.Outlined.FitnessCenter
+    AppTab.INVENTORY -> Icons.Rounded.Inventory2 to Icons.Outlined.Inventory2
+    AppTab.PROFILE -> Icons.Rounded.Person to Icons.Outlined.Person
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -141,16 +144,7 @@ private fun SoloSystemApp(
 ) {
     val context = LocalContext.current
     val mainVm: MainViewModel = viewModel()
-    val aiVm: SystemAiViewModel = viewModel(
-        factory = remember(mainVm) {
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return SystemAiViewModel(mainVm.repository) as T
-                }
-            }
-        }
-    )
+    val rpgVm: RpgViewModel = viewModel()
 
     val player by mainVm.player.collectAsStateWithLifecycle()
     val quests by mainVm.quests.collectAsStateWithLifecycle()
@@ -162,8 +156,20 @@ private fun SoloSystemApp(
     val timerState by mainVm.timerState.collectAsStateWithLifecycle()
     val levelUpEvent by mainVm.levelUpEvent.collectAsStateWithLifecycle()
     val toastMessage by mainVm.toastMessage.collectAsStateWithLifecycle()
-    val aiMessages by aiVm.messages.collectAsStateWithLifecycle()
-    val aiState by aiVm.aiState.collectAsStateWithLifecycle()
+
+    val habits by rpgVm.habits.collectAsStateWithLifecycle()
+    val habitLogs by rpgVm.habitLogs.collectAsStateWithLifecycle()
+    val tasks by rpgVm.tasks.collectAsStateWithLifecycle()
+    val routines by rpgVm.trainingRoutines.collectAsStateWithLifecycle()
+    val trainingLogs by rpgVm.trainingLogs.collectAsStateWithLifecycle()
+    val skills by rpgVm.skills.collectAsStateWithLifecycle()
+    val dungeons by rpgVm.dungeons.collectAsStateWithLifecycle()
+    val bosses by rpgVm.bosses.collectAsStateWithLifecycle()
+    val inventory by rpgVm.inventory.collectAsStateWithLifecycle()
+    val shadows by rpgVm.shadows.collectAsStateWithLifecycle()
+    val alarms by rpgVm.alarms.collectAsStateWithLifecycle()
+    val notifications by rpgVm.notifications.collectAsStateWithLifecycle()
+    val victoryEvent by rpgVm.victoryEvent.collectAsStateWithLifecycle()
 
     val themeStyle = SoloThemeStyle.fromName(player?.themeStyle ?: SoloThemeStyle.MIDNIGHT_GLASS.name)
     val glassStyle = GlassSurfaceStyle.fromName(player?.glassStyle ?: GlassSurfaceStyle.FROSTED.name)
@@ -180,12 +186,14 @@ private fun SoloSystemApp(
     }
     var showAvatarPicker by remember { mutableStateOf(false) }
     var showThemePicker by remember { mutableStateOf(false) }
+    var hasDismissedWelcome by rememberSaveable { mutableStateOf(false) }
+    var questsSubTab by remember { mutableIntStateOf(0) }
+    var triggerCreateHabit by remember { mutableStateOf(false) }
+    var triggerCreateTask by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasNotifPermission = granted
-    }
+    ) { granted -> hasNotifPermission = granted }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -196,9 +204,20 @@ private fun SoloSystemApp(
         }
     }
 
-    // Back gesture returns to Status tab before exiting app
-    BackHandler(enabled = selectedTab != AppTab.STATUS) {
-        mainVm.selectTab(AppTab.STATUS)
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) rpgVm.exportBackup(uri, mainVm::showToast)
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) rpgVm.importBackup(uri, mainVm::showToast)
+    }
+
+    BackHandler(enabled = selectedTab != AppTab.HOME) {
+        mainVm.selectTab(AppTab.HOME)
     }
 
     SoloSystemTheme(themeStyle = themeStyle, glassStyle = glassStyle) {
@@ -215,24 +234,43 @@ private fun SoloSystemApp(
             return@SoloSystemTheme
         }
 
-        if (!currentPlayer.hasSeenAwakening) {
+        if (!currentPlayer.hasSeenAwakening || !hasDismissedWelcome) {
+            val dailyQuests = quests.filter {
+                it.categoryEnum == com.example.data.model.QuestCategory.DAILY && !it.isRecoveryQuest
+            }
+            val dailiesRemaining = dailyQuests.count { !it.isCompleted }
+            val recoveryRemaining = quests.count { it.isRecoveryQuest && !it.isCompleted }
             AwakeningSplashOverlay(
+                player = currentPlayer,
+                equippedAuraId = equippedAuraId,
+                dailiesRemaining = dailiesRemaining,
+                dailiesTotal = dailyQuests.size,
+                recoveryRemaining = recoveryRemaining,
+                isFirstTime = !currentPlayer.hasSeenAwakening,
                 onEnterSystem = {
-                    mainVm.markAwakeningSeen()
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
-                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    val firstTime = !currentPlayer.hasSeenAwakening
+                    hasDismissedWelcome = true
+                    if (firstTime) {
+                        mainVm.markAwakeningSeen()
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
+                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
                     }
                 }
             )
             return@SoloSystemTheme
         }
 
-        // Keep notification permission status accurate after returning to app
         LaunchedEffect(selectedTab) {
             hasNotifPermission = NotificationHelper.hasNotificationPermission(context)
         }
 
         val imeVisible = WindowInsets.isImeVisible
+        val gearBonuses = remember(
+            currentPlayer.equippedWeaponId,
+            currentPlayer.equippedArmorId,
+            currentPlayer.equippedAccessoryId
+        ) { rpgVm.repo.calculateEquipmentBonuses(currentPlayer) }
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 600.dp
@@ -242,59 +280,52 @@ private fun SoloSystemApp(
                     containerColor = Color.Transparent,
                     contentWindowInsets = WindowInsets.safeDrawing,
                     bottomBar = {
-                        // Hide floating dock while software keyboard is open so inputs stay clean and unobstructed
                         if (!useRail && !imeVisible) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .windowInsetsPadding(WindowInsets.navigationBars)
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Surface(
                                     color = palette.dockBg,
-                                    shape = RoundedCornerShape(28.dp),
-                                    border = BorderStroke(1.dp, palette.borderLight),
+                                    shape = RoundedCornerShape(20.dp),
+                                    border = BorderStroke(1.dp, palette.borderSubtle),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                                            .padding(horizontal = 4.dp, vertical = 4.dp),
                                         horizontalArrangement = Arrangement.SpaceEvenly,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         AppTab.entries.forEach { tab ->
                                             val (activeIcon, inactiveIcon) = tabIcons(tab)
                                             val selected = selectedTab == tab
-                                            val shortLabel = when (tab) {
-                                                AppTab.STATUS -> "Home"
-                                                AppTab.QUESTS -> "Quests"
-                                                AppTab.LOCK_IN -> "Focus"
-                                                AppTab.AI -> "AI"
-                                                AppTab.STATS -> "Stats"
-                                            }
                                             Surface(
                                                 onClick = { mainVm.selectTab(tab) },
                                                 color = if (selected) palette.primarySoft else Color.Transparent,
-                                                shape = RoundedCornerShape(22.dp),
+                                                shape = RoundedCornerShape(14.dp),
                                                 modifier = Modifier
                                                     .weight(1f)
+                                                    .height(54.dp)
                                                     .testTag("nav_${tab.name.lowercase()}")
                                             ) {
                                                 Column(
-                                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp),
+                                                    verticalArrangement = Arrangement.Center,
                                                     horizontalAlignment = Alignment.CenterHorizontally
                                                 ) {
                                                     Icon(
                                                         imageVector = if (selected) activeIcon else inactiveIcon,
-                                                        contentDescription = shortLabel,
+                                                        contentDescription = tab.label,
                                                         tint = if (selected) palette.primary else palette.textMuted,
-                                                        modifier = Modifier.size(21.dp)
+                                                        modifier = Modifier.size(20.dp)
                                                     )
                                                     Spacer(Modifier.height(2.dp))
                                                     Text(
-                                                        text = shortLabel,
+                                                        text = tab.label,
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = if (selected) palette.primary else palette.textMuted,
                                                         maxLines = 1
@@ -331,10 +362,7 @@ private fun SoloSystemApp(
                                             )
                                         },
                                         label = {
-                                            Text(
-                                                text = tab.label,
-                                                style = MaterialTheme.typography.labelSmall
-                                            )
+                                            Text(text = tab.label, style = MaterialTheme.typography.labelSmall)
                                         },
                                         colors = NavigationRailItemDefaults.colors(
                                             selectedIconColor = palette.primary,
@@ -362,69 +390,125 @@ private fun SoloSystemApp(
                             ) {
                                 Crossfade(
                                     targetState = selectedTab,
-                                    animationSpec = tween(durationMillis = 180),
+                                    animationSpec = tween(durationMillis = 160),
                                     label = "tab_crossfade"
                                 ) { tab ->
                                     when (tab) {
-                                        AppTab.STATUS -> StatusScreen(
+                                        AppTab.HOME -> HomeScreen(
                                             player = currentPlayer,
+                                            habits = habits,
                                             quests = quests,
+                                            trainingLogs = trainingLogs,
+                                            achievements = achievements,
                                             equippedAuraId = equippedAuraId,
-                                            onAllocateStat = mainVm::allocateStatPoint,
+                                            onQuickCreateHabit = {
+                                                questsSubTab = 1
+                                                triggerCreateHabit = true
+                                                mainVm.selectTab(AppTab.QUESTS)
+                                            },
+                                            onQuickCreateTask = {
+                                                questsSubTab = 2
+                                                triggerCreateTask = true
+                                                mainVm.selectTab(AppTab.QUESTS)
+                                            },
+                                            onQuickCreateQuest = {
+                                                questsSubTab = 0
+                                                mainVm.selectTab(AppTab.QUESTS)
+                                            },
+                                            onQuickStartTraining = { mainVm.selectTab(AppTab.TRAINING) },
+                                            onCompleteHabit = { rpgVm.completeHabit(it, mainVm::showToast) },
                                             onCompleteQuest = mainVm::completeQuest,
-                                            onOpenAvatarPicker = { showAvatarPicker = true },
-                                            onOpenThemePicker = { showThemePicker = true },
-                                            onOpenQuests = { mainVm.selectTab(AppTab.QUESTS) },
-                                            onOpenAi = { mainVm.selectTab(AppTab.AI) },
-                                            onOpenStats = { mainVm.selectTab(AppTab.STATS) }
+                                            onOpenQuestsTab = {
+                                                questsSubTab = 0
+                                                mainVm.selectTab(AppTab.QUESTS)
+                                            },
+                                            onOpenProfileTab = { mainVm.selectTab(AppTab.PROFILE) },
+                                            onOpenAvatarPicker = { showAvatarPicker = true }
                                         )
-                                        AppTab.QUESTS -> QuestsScreen(
+                                        AppTab.QUESTS -> QuestsHubScreen(
                                             player = currentPlayer,
                                             quests = quests,
+                                            habits = habits,
+                                            habitLogs = habitLogs,
+                                            tasks = tasks,
+                                            initialSubTab = questsSubTab,
+                                            triggerCreateHabit = triggerCreateHabit,
+                                            triggerCreateTask = triggerCreateTask,
+                                            onConsumeQuickTriggers = {
+                                                triggerCreateHabit = false
+                                                triggerCreateTask = false
+                                            },
                                             onCompleteQuest = mainVm::completeQuest,
                                             onIncrementQuest = mainVm::incrementQuest,
                                             onDeleteQuest = mainVm::deleteQuest,
                                             onCreateQuest = mainVm::createQuest,
-                                            onTriggerPenaltyRecovery = mainVm::enterPenaltyRecoveryDemo
+                                            onEditQuest = mainVm::editQuest,
+                                            onAddTemplate = mainVm::addQuestFromTemplate,
+                                            onTriggerPenaltyRecovery = mainVm::enterPenaltyRecoveryDemo,
+                                            onSaveHabit = { rpgVm.saveHabit(it, mainVm::showToast) },
+                                            onCompleteHabit = { rpgVm.completeHabit(it, mainVm::showToast) },
+                                            onToggleHabitPause = rpgVm::toggleHabitPause,
+                                            onDeleteHabit = { rpgVm.deleteHabit(it, mainVm::showToast) },
+                                            onSaveTask = { rpgVm.saveTask(it, mainVm::showToast) },
+                                            onCompleteTask = { rpgVm.completeTask(it, mainVm::showToast) },
+                                            onArchiveTask = rpgVm::archiveTask,
+                                            onDeleteTask = { rpgVm.deleteTask(it, mainVm::showToast) }
                                         )
-                                        AppTab.LOCK_IN -> LockInScreen(
+                                        AppTab.TRAINING -> TrainingHubScreen(
                                             player = currentPlayer,
+                                            routines = routines,
+                                            trainingLogs = trainingLogs,
+                                            dungeons = dungeons,
+                                            bosses = bosses,
                                             timerState = timerState,
-                                            sessions = sessions,
+                                            focusSessions = sessions,
+                                            onSaveRoutine = { rpgVm.saveRoutine(it, mainVm::showToast) },
+                                            onDeleteRoutine = { rpgVm.deleteRoutine(it, mainVm::showToast) },
+                                            onLogTrainingSession = { r, mins -> rpgVm.logTrainingSession(r, mins, mainVm::showToast) },
                                             onSelectMode = mainVm::selectFocusMode,
                                             onCustomMinutesChange = mainVm::setCustomMinutes,
                                             onLabelChange = mainVm::setFocusLabel,
                                             onSelectAttribute = mainVm::setFocusAttribute,
                                             onToggleTimer = mainVm::toggleTimer,
                                             onResetTimer = mainVm::resetTimer,
+                                            onStartBreak = mainVm::startBreakTimer,
                                             onFinishEarly = mainVm::finishSessionEarly
                                         )
-                                        AppTab.AI -> SystemAiScreen(
+                                        AppTab.INVENTORY -> InventoryHubScreen(
                                             player = currentPlayer,
-                                            quests = quests,
-                                            messages = aiMessages,
-                                            aiState = aiState,
-                                            onSendPrompt = { prompt ->
-                                                aiVm.sendPrompt(prompt, currentPlayer, quests)
-                                            },
-                                            onGenerateQuests = {
-                                                aiVm.generateQuests(currentPlayer, quests)
-                                            },
-                                            onAcceptQuest = mainVm::acceptAiQuest,
-                                            onClearHistory = aiVm::clearHistory,
-                                            onDismissError = aiVm::clearError
+                                            inventory = inventory,
+                                            shadows = shadows,
+                                            onEquipItem = { rpgVm.equipItem(it, mainVm::showToast) },
+                                            onUseConsumable = { rpgVm.useConsumable(it, mainVm::showToast) },
+                                            onBuyItem = { rpgVm.buyShopItem(it, mainVm::showToast) },
+                                            onCraftRecipe = { rpgVm.craftRecipe(it, mainVm::showToast) }
                                         )
-                                        AppTab.STATS -> AnalyticsScreen(
+                                        AppTab.PROFILE -> ProfileHubScreen(
                                             player = currentPlayer,
                                             quests = quests,
                                             focusSessions = sessions,
                                             expHistory = expHistory,
                                             achievements = achievements,
                                             rewards = rewards,
+                                            dungeons = dungeons,
+                                            skills = skills,
+                                            alarms = alarms,
+                                            notifications = notifications,
+                                            gearBonuses = gearBonuses,
                                             hasNotifPermission = hasNotifPermission,
                                             selectedTheme = themeStyle,
                                             selectedGlass = glassStyle,
                                             equippedAuraId = equippedAuraId,
+                                            onAllocateStat = mainVm::allocateStatPoint,
+                                            onUpgradeSkill = { rpgVm.upgradeSkill(it, mainVm::showToast) },
+                                            onSaveAlarm = { rpgVm.saveAlarm(it, mainVm::showToast) },
+                                            onToggleAlarm = rpgVm::toggleAlarm,
+                                            onDeleteAlarm = { rpgVm.deleteAlarm(it, mainVm::showToast) },
+                                            onSaveAudio = rpgVm::updateAudio,
+                                            onMarkAllNotificationsRead = rpgVm::markAllNotificationsRead,
+                                            onClearNotifications = rpgVm::clearNotifications,
+                                            onExportBackup = { exportBackupLauncher.launch("system_backup.json") },
+                                            onImportBackup = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
                                             onSelectTheme = mainVm::updateThemeStyle,
                                             onSelectGlassStyle = mainVm::updateGlassStyle,
                                             onRequestNotifPermission = {
@@ -439,7 +523,8 @@ private fun SoloSystemApp(
                                             onSaveNotifPrefs = mainVm::updateNotificationPrefs,
                                             onSendTestNotif = mainVm::sendTestNotification,
                                             onTriggerDailyReset = mainVm::triggerDailyResetDemo,
-                                            onTriggerPenaltyDemo = mainVm::enterPenaltyRecoveryDemo
+                                            onTriggerPenaltyDemo = mainVm::enterPenaltyRecoveryDemo,
+                                            onResetAllProgress = mainVm::resetAllProgress
                                         )
                                     }
                                 }
@@ -448,7 +533,6 @@ private fun SoloSystemApp(
                     }
                 }
 
-                // Floating Toast Banner
                 QuestToastBanner(
                     message = toastMessage,
                     modifier = Modifier
@@ -456,16 +540,14 @@ private fun SoloSystemApp(
                         .windowInsetsPadding(WindowInsets.safeDrawing)
                 )
 
-                // Level-Up / Rank Promotion Overlay
-                val lvlEvent = levelUpEvent
-                if (lvlEvent != null) {
-                    LevelUpOverlay(
-                        event = lvlEvent,
-                        onDismiss = mainVm::dismissLevelUp
-                    )
+                levelUpEvent?.let { evt ->
+                    LevelUpOverlay(event = evt, onDismiss = mainVm::dismissLevelUp)
                 }
 
-                // Profile Picture Picker Dialog
+                victoryEvent?.let { v ->
+                    VictoryOverlay(event = v, onDismiss = rpgVm::dismissVictory)
+                }
+
                 if (showAvatarPicker) {
                     AvatarPickerDialog(
                         player = currentPlayer,
@@ -481,7 +563,6 @@ private fun SoloSystemApp(
                     )
                 }
 
-                // Quick Theme Style Picker Dialog
                 if (showThemePicker) {
                     ThemePickerDialog(
                         selectedTheme = themeStyle,

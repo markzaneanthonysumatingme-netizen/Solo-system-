@@ -38,7 +38,19 @@ data class PlayerProfileEntity(
     val notifResetEnabled: Boolean = true,
     val notifStreakEnabled: Boolean = true,
     val reminderHour: Int = 8,
-    val reminderMinute: Int = 30
+    val reminderMinute: Int = 30,
+    val gold: Int = 250,
+    val evolutionStage: Int = 1,
+    val soundEnabled: Boolean = true,
+    val musicEnabled: Boolean = false,
+    val masterVolume: Float = 0.8f,
+    val sfxVolume: Float = 0.8f,
+    val musicVolume: Float = 0.4f,
+    val isMuted: Boolean = false,
+    val musicMood: String = "AMBIENT",
+    val equippedWeaponId: String = "",
+    val equippedArmorId: String = "",
+    val equippedAccessoryId: String = ""
 ) {
     val rank: Rank get() = Rank.forLevel(level)
 
@@ -135,25 +147,6 @@ data class SystemRewardEntity(
     val requiredLevel: Int,
     val isUnlocked: Boolean = false,
     val isEquipped: Boolean = false
-)
-
-@Entity(tableName = "ai_messages")
-data class AiMessageEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
-    val role: String, // "user" or "model"
-    val content: String,
-    val suggestedQuestsJson: String = "",
-    val timestamp: Long = System.currentTimeMillis()
-)
-
-data class SuggestedQuest(
-    val title: String,
-    val description: String,
-    val category: QuestCategory,
-    val difficulty: QuestDifficulty,
-    val attribute: AttributeType,
-    val expReward: Int,
-    val statPointsReward: Int
 )
 
 data class LevelUpEvent(

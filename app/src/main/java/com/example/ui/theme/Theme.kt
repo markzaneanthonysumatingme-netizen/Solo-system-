@@ -81,7 +81,10 @@ data class SoloPalette(
     val overlayScrim: Color,
     val chartGrid: Color,
     val innerTileBg: Color
-)
+) {
+    val surface: Color get() = panelBg
+    val surfaceAlt: Color get() = innerTileBg
+}
 
 private fun baseDarkPalette(
     style: SoloThemeStyle,
@@ -101,24 +104,24 @@ private fun baseDarkPalette(
     onPrimary: Color = Color(0xFF060912)
 ): SoloPalette {
     val panelAlpha = when (glassStyle) {
-        GlassSurfaceStyle.FROSTED -> 0.58f
-        GlassSurfaceStyle.CLEAR -> 0.34f
-        GlassSurfaceStyle.SOLID -> 0.94f
+        GlassSurfaceStyle.FROSTED -> 0.92f
+        GlassSurfaceStyle.CLEAR -> 0.72f
+        GlassSurfaceStyle.SOLID -> 1.0f
     }
     val elevatedAlpha = when (glassStyle) {
-        GlassSurfaceStyle.FROSTED -> 0.72f
-        GlassSurfaceStyle.CLEAR -> 0.48f
-        GlassSurfaceStyle.SOLID -> 0.98f
+        GlassSurfaceStyle.FROSTED -> 0.96f
+        GlassSurfaceStyle.CLEAR -> 0.82f
+        GlassSurfaceStyle.SOLID -> 1.0f
     }
     val sheenTopAlpha = when (glassStyle) {
-        GlassSurfaceStyle.FROSTED -> 0.11f
-        GlassSurfaceStyle.CLEAR -> 0.08f
-        GlassSurfaceStyle.SOLID -> 0.04f
+        GlassSurfaceStyle.FROSTED -> 0.03f
+        GlassSurfaceStyle.CLEAR -> 0.05f
+        GlassSurfaceStyle.SOLID -> 0.0f
     }
     val borderAlpha = when (glassStyle) {
-        GlassSurfaceStyle.FROSTED -> 0.22f
-        GlassSurfaceStyle.CLEAR -> 0.28f
-        GlassSurfaceStyle.SOLID -> 0.14f
+        GlassSurfaceStyle.FROSTED -> 0.10f
+        GlassSurfaceStyle.CLEAR -> 0.14f
+        GlassSurfaceStyle.SOLID -> 0.08f
     }
     return SoloPalette(
         style = style,
@@ -132,29 +135,29 @@ private fun baseDarkPalette(
         orbBottom = orbBottom,
         primary = primary,
         onPrimary = onPrimary,
-        primarySoft = primary.copy(alpha = 0.18f),
+        primarySoft = primary.copy(alpha = 0.14f),
         secondary = secondary,
         tertiary = tertiary,
-        success = Color(0xFF34D399),
-        danger = Color(0xFFFB7185),
-        warning = Color(0xFFFBBF24),
+        success = Color(0xFF22C55E),
+        danger = Color(0xFFEF4444),
+        warning = Color(0xFFF59E0B),
         panelBg = panelBase.copy(alpha = panelAlpha),
         panelBgElevated = panelBase.copy(alpha = elevatedAlpha),
         dialogBg = dialogBase,
-        dockBg = dockBase.copy(alpha = if (glassStyle == GlassSurfaceStyle.SOLID) 0.96f else 0.78f),
+        dockBg = dockBase.copy(alpha = if (glassStyle == GlassSurfaceStyle.SOLID) 1f else 0.96f),
         sheenTop = Color.White.copy(alpha = sheenTopAlpha),
-        sheenMid = Color.White.copy(alpha = sheenTopAlpha * 0.45f),
+        sheenMid = Color.White.copy(alpha = sheenTopAlpha * 0.3f),
         borderLight = Color.White.copy(alpha = borderAlpha),
-        borderSubtle = Color.White.copy(alpha = 0.12f),
-        textPrimary = Color(0xFFF8FAFC),
-        textSecondary = Color(0xC2CBD5E1),
-        textMuted = Color(0x9494A3B8),
-        chipUnselectedBg = Color.White.copy(alpha = 0.06f),
-        trackBg = Color.White.copy(alpha = 0.10f),
-        heroScrimBottom = bgMid.copy(alpha = 0.92f),
-        overlayScrim = Color.Black.copy(alpha = 0.68f),
-        chartGrid = Color.White.copy(alpha = 0.09f),
-        innerTileBg = Color.White.copy(alpha = 0.06f)
+        borderSubtle = Color(0xFF1F2633),
+        textPrimary = Color(0xFFFFFFFF),
+        textSecondary = Color(0xFF9AA4B2),
+        textMuted = Color(0xFF6B7280),
+        chipUnselectedBg = Color(0xFF151B27),
+        trackBg = Color(0xFF1D2432),
+        heroScrimBottom = bgMid.copy(alpha = 0.94f),
+        overlayScrim = Color.Black.copy(alpha = 0.72f),
+        chartGrid = Color(0xFF1F2633),
+        innerTileBg = Color(0xFF0D1118)
     )
 }
 
@@ -166,18 +169,19 @@ fun buildSoloPalette(
         SoloThemeStyle.MIDNIGHT_GLASS -> baseDarkPalette(
             style = style,
             glassStyle = glassStyle,
-            bgTop = Color(0xFF070B16),
-            bgMid = Color(0xFF0A1020),
-            bgBottom = Color(0xFF05070E),
-            orbTop = Color(0xFF3B82F6),
-            orbMid = Color(0xFFA78BFA),
-            orbBottom = Color(0xFF38BDF8),
-            primary = Color(0xFF38BDF8),
-            secondary = Color(0xFFA78BFA),
-            tertiary = Color(0xFFFCD34D),
-            panelBase = Color(0xFF10182E),
-            dockBase = Color(0xFF0E162B),
-            dialogBase = Color(0xFF0D1426)
+            bgTop = Color(0xFF080A0F),
+            bgMid = Color(0xFF0D1118),
+            bgBottom = Color(0xFF080A0F),
+            orbTop = Color(0xFF438BFF),
+            orbMid = Color(0xFF8B7CFF),
+            orbBottom = Color(0xFF438BFF),
+            primary = Color(0xFF438BFF),
+            secondary = Color(0xFF8B7CFF),
+            tertiary = Color(0xFFF59E0B),
+            panelBase = Color(0xFF121722),
+            dockBase = Color(0xFF0D1118),
+            dialogBase = Color(0xFF121722),
+            onPrimary = Color(0xFFFFFFFF)
         )
 
         SoloThemeStyle.FROST_LIGHT -> {

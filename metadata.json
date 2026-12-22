@@ -1,6 +1,6 @@
 {
-  "name": "Solo System",
-  "description": "Real-life Solo Leveling RPG system with quests, EXP, attributes, Lock-In focus timer, Penalty Zone recovery, analytics, notifications, and System AI coaching.",
+  "name": "System",
+  "description": "Real-life Solo Leveling RPG system with quests, EXP, attributes, Lock-In focus timer, Penalty Zone recovery, analytics, themes, and local notifications.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

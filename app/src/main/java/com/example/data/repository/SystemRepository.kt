@@ -3,7 +3,6 @@ package com.example.data.repository
 import com.example.data.local.SoloSystemDatabase
 import com.example.data.local.SystemSeedData
 import com.example.data.model.AchievementEntity
-import com.example.data.model.AiMessageEntity
 import com.example.data.model.AttributeType
 import com.example.data.model.ExpHistoryEntity
 import com.example.data.model.FocusMode
@@ -15,7 +14,6 @@ import com.example.data.model.QuestCategory
 import com.example.data.model.QuestDifficulty
 import com.example.data.model.QuestEntity
 import com.example.data.model.Rank
-import com.example.data.model.SuggestedQuest
 import com.example.data.model.SystemRewardEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filterNotNull
@@ -28,7 +26,7 @@ class SystemRepository(private val db: SoloSystemDatabase) {
     private val expHistoryDao = db.expHistoryDao()
     private val achievementDao = db.achievementDao()
     private val rewardDao = db.systemRewardDao()
-    private val aiMessageDao = db.aiMessageDao()
+    val rpg = RpgRepository(db)
 
     val playerFlow: Flow<PlayerProfileEntity> = playerDao.observePlayer().filterNotNull()
     val questsFlow: Flow<List<QuestEntity>> = questDao.observeAllQuests()
@@ -36,7 +34,6 @@ class SystemRepository(private val db: SoloSystemDatabase) {
     val expHistoryFlow: Flow<List<ExpHistoryEntity>> = expHistoryDao.observeAllHistory()
     val achievementsFlow: Flow<List<AchievementEntity>> = achievementDao.observeAllAchievements()
     val rewardsFlow: Flow<List<SystemRewardEntity>> = rewardDao.observeAllRewards()
-    val aiMessagesFlow: Flow<List<AiMessageEntity>> = aiMessageDao.observeMessages()
 
     suspend fun ensureInitialized(): PlayerProfileEntity {
         val today = ProgressionCalculator.localEpochDay()
@@ -238,16 +235,64 @@ class SystemRepository(private val db: SoloSystemDatabase) {
         return questDao.insertQuest(quest)
     }
 
-    suspend fun acceptSuggestedQuest(suggested: SuggestedQuest): Long {
-        return addCustomQuest(
-            title = suggested.title,
-            description = suggested.description,
-            category = suggested.category,
-            difficulty = suggested.difficulty,
-            attribute = suggested.attribute,
-            targetCount = 1,
-            isAiGenerated = true
+    suspend fun updateQuestDetails(
+        quest: QuestEntity,
+        title: String,
+        description: String,
+        category: QuestCategory,
+        difficulty: QuestDifficulty,
+        attribute: AttributeType,
+        targetCount: Int
+    ) {
+        val safeTarget = targetCount.coerceAtLeast(1)
+        val exp = ProgressionCalculator.calculateQuestExp(difficulty, category)
+        questDao.updateQuest(
+            quest.copy(
+                title = title.trim(),
+                description = description.trim(),
+                category = category.name,
+                difficulty = difficulty.name,
+                primaryAttribute = attribute.code,
+                expReward = exp,
+                statPointsReward = difficulty.statBonus,
+                targetCount = safeTarget,
+                currentCount = quest.currentCount.coerceAtMost(safeTarget)
+            )
         )
+    }
+
+    suspend fun resetAllProgress() {
+        val today = ProgressionCalculator.localEpochDay()
+        val prev = playerDao.getPlayerOnce()
+        questDao.deleteAllQuests()
+        focusDao.deleteAllSessions()
+        expHistoryDao.deleteAllHistory()
+        achievementDao.deleteAllAchievements()
+        rewardDao.deleteAllRewards()
+        db.habitDao().deleteAll()
+        db.habitLogDao().deleteAll()
+        db.taskDao().deleteAll()
+        db.trainingRoutineDao().deleteAll()
+        db.trainingLogDao().deleteAll()
+        db.skillUnlockDao().deleteAll()
+        db.dungeonProgressDao().deleteAll()
+        db.bossProgressDao().deleteAll()
+        db.inventoryDao().deleteAll()
+        db.shadowUnlockDao().deleteAll()
+        db.alarmDao().deleteAll()
+        db.notificationLogDao().clearAll()
+        val fresh = SystemSeedData.defaultPlayer(today).copy(
+            name = prev?.name ?: "Awakened Player",
+            avatarIndex = prev?.avatarIndex ?: 0,
+            customAvatarPath = prev?.customAvatarPath ?: "",
+            themeStyle = prev?.themeStyle ?: "MIDNIGHT_GLASS",
+            glassStyle = prev?.glassStyle ?: "FROSTED",
+            hasSeenAwakening = true
+        )
+        playerDao.upsertPlayer(fresh)
+        questDao.insertQuests(SystemSeedData.initialQuests(today))
+        achievementDao.insertAll(SystemSeedData.initialAchievements())
+        rewardDao.insertAll(SystemSeedData.initialRewards())
     }
 
     suspend fun deleteQuest(quest: QuestEntity) {
@@ -312,12 +357,45 @@ class SystemRepository(private val db: SoloSystemDatabase) {
             penaltyReason = if (remainingRecovery == 0) "" else player.penaltyReason
         )
 
-        return applyExpAndEvaluateMilestones(
-            player = baseUpdated,
-            gainedExp = quest.expReward,
+        // Check if clearing this quest completes all daily quests for the day (+100 EXP Daily Sweep Bonus)
+        var dailySweepBonus = 0
+        if (quest.categoryEnum == QuestCategory.DAILY && !quest.isRecoveryQuest) {
+            val dailies = questDao.getAllQuestsOnce().filter {
+                it.categoryEnum == QuestCategory.DAILY && !it.isRecoveryQuest
+            }
+            if (dailies.isNotEmpty() && dailies.all { it.isCompleted }) {
+                val bonusTitle = "Daily Sweep Bonus"
+                if (expHistoryDao.countHistoryByTitleForDay(bonusTitle, today) == 0) {
+                    dailySweepBonus = 100
+                    expHistoryDao.insertEntry(
+                        ExpHistoryEntity(
+                            amount = dailySweepBonus,
+                            sourceTitle = bonusTitle,
+                            sourceType = "QUEST",
+                            attributeCode = AttributeType.DISC.code,
+                            timestamp = now,
+                            epochDay = today
+                        )
+                    )
+                }
+            }
+        }
+
+        val questGold = (quest.expReward / 3).coerceAtLeast(15)
+        val resultEvent = applyExpAndEvaluateMilestones(
+            player = baseUpdated.copy(gold = baseUpdated.gold + questGold),
+            gainedExp = quest.expReward + dailySweepBonus,
             sourceTitle = quest.title,
             logHistory = false
         )
+        rpg.logNotification("Quest Cleared", "${quest.title} (+${quest.expReward + dailySweepBonus} EXP, +${questGold}G)", "QUEST")
+        if (quest.difficultyEnum == QuestDifficulty.HARD || quest.difficultyEnum == QuestDifficulty.EXTREME) {
+            rpg.addItem("mat_mana_crystal", 1)
+        } else {
+            rpg.addItem("mat_essence_shard", 1)
+        }
+        rpg.advanceChallenges(triggerType = "ANY")
+        return resultEvent
     }
 
     suspend fun logFocusSession(
@@ -375,12 +453,16 @@ class SystemRepository(private val db: SoloSystemDatabase) {
                 lastActiveEpochDay = today
             )
 
-        return applyExpAndEvaluateMilestones(
-            player = updated,
+        val focusGold = (completedMinutes).coerceAtLeast(5)
+        val event = applyExpAndEvaluateMilestones(
+            player = updated.copy(gold = updated.gold + focusGold),
             gainedExp = expEarned,
             sourceTitle = "Focus Session",
             logHistory = false
         )
+        rpg.logNotification("Focus Logged", "${completedMinutes}m deep work (+$expEarned EXP, +${focusGold}G)", "EXP")
+        rpg.advanceChallenges(triggerType = "FOCUS")
+        return event
     }
 
     private suspend fun applyExpAndEvaluateMilestones(
@@ -507,19 +589,5 @@ class SystemRepository(private val db: SoloSystemDatabase) {
                 newlyUnlockedAchievements = newlyUnlockedAchievements
             )
         } else null
-    }
-
-    suspend fun saveAiMessage(role: String, content: String, suggestedQuestsJson: String = "") {
-        aiMessageDao.insertMessage(
-            AiMessageEntity(
-                role = role,
-                content = content,
-                suggestedQuestsJson = suggestedQuestsJson
-            )
-        )
-    }
-
-    suspend fun clearAiHistory() {
-        aiMessageDao.clearAll()
     }
 }

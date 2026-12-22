@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.QuestTemplate
 import com.example.data.local.SoloSystemDatabase
 import com.example.data.model.AchievementEntity
 import com.example.data.model.AttributeType
@@ -15,7 +16,6 @@ import com.example.data.model.ProgressionCalculator
 import com.example.data.model.QuestCategory
 import com.example.data.model.QuestDifficulty
 import com.example.data.model.QuestEntity
-import com.example.data.model.SuggestedQuest
 import com.example.data.model.SystemRewardEntity
 import com.example.data.repository.SystemRepository
 import com.example.notifications.NotificationHelper
@@ -33,11 +33,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 enum class AppTab(val label: String) {
-    STATUS("STATUS"),
-    QUESTS("QUESTS"),
-    LOCK_IN("LOCK-IN"),
-    AI("SYSTEM AI"),
-    STATS("STATS")
+    HOME("Home"),
+    QUESTS("Quests"),
+    TRAINING("Training"),
+    INVENTORY("Inventory"),
+    PROFILE("Profile")
 }
 
 data class FocusTimerState(
@@ -73,7 +73,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val rewards: StateFlow<List<SystemRewardEntity>> = repository.rewardsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _selectedTab = MutableStateFlow(AppTab.STATUS)
+    private val _selectedTab = MutableStateFlow(AppTab.HOME)
     val selectedTab: StateFlow<AppTab> = _selectedTab.asStateFlow()
 
     private val _levelUpEvent = MutableStateFlow<LevelUpEvent?>(null)
@@ -92,7 +92,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             NotificationHelper.createChannels(getApplication())
             val initialized = repository.ensureInitialized()
+            com.example.util.SoundManager.applySettings(initialized)
             SystemAlarmScheduler.scheduleAll(getApplication(), initialized)
+        }
+        viewModelScope.launch {
+            player.collect { p ->
+                if (p != null) {
+                    com.example.util.SoundManager.applySettings(p)
+                    val expNeed = ProgressionCalculator.expRequiredForLevel(p.level)
+                    val pct = ((p.currentExp.toFloat() / expNeed.toFloat()) * 100f).toInt()
+                    val activeQ = quests.value.count { !it.isCompleted }
+                    com.example.widget.SystemWidgetUpdater.saveAndRefresh(
+                        context = getApplication(),
+                        playerName = p.name,
+                        level = p.level,
+                        rankText = p.rank.displayName,
+                        expText = "${p.currentExp} / $expNeed EXP",
+                        expPercent = pct,
+                        streakDays = p.streakDays,
+                        questsText = "$activeQ active quests",
+                        habitsText = "${p.gold}G balance"
+                    )
+                }
+            }
         }
     }
 
@@ -131,8 +153,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val event = repository.completeQuest(quest)
             if (event != null) {
+                com.example.util.SoundManager.playSfx(com.example.util.SoundEffect.LEVEL_UP)
                 _levelUpEvent.value = event
             } else {
+                com.example.util.SoundManager.playSfx(com.example.util.SoundEffect.COMPLETE)
                 showToast("Quest cleared · +${quest.expReward} EXP")
             }
         }
@@ -164,10 +188,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun acceptAiQuest(suggested: SuggestedQuest) {
+    fun editQuest(
+        quest: QuestEntity,
+        title: String,
+        description: String,
+        category: QuestCategory,
+        difficulty: QuestDifficulty,
+        attribute: AttributeType,
+        targetCount: Int
+    ) {
+        if (title.isBlank()) return
         viewModelScope.launch {
-            repository.acceptSuggestedQuest(suggested)
-            showToast("Added AI quest: ${suggested.title}")
+            repository.updateQuestDetails(quest, title, description, category, difficulty, attribute, targetCount)
+            showToast("Quest updated.")
+        }
+    }
+
+    fun addQuestFromTemplate(template: QuestTemplate) {
+        viewModelScope.launch {
+            repository.addCustomQuest(
+                title = template.title,
+                description = template.description,
+                category = template.category,
+                difficulty = template.difficulty,
+                attribute = template.attribute,
+                targetCount = template.targetCount
+            )
+            showToast("Added: ${template.title}")
         }
     }
 
@@ -175,6 +222,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.deleteQuest(quest)
             showToast("Quest removed.")
+        }
+    }
+
+    fun resetAllProgress() {
+        viewModelScope.launch {
+            resetTimer()
+            repository.resetAllProgress()
+            showToast("Progress reset to Level 1.")
         }
     }
 
@@ -371,6 +426,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    fun startBreakTimer() {
+        val current = _timerState.value
+        val breakMins = current.mode.breakMinutes.coerceAtLeast(3)
+        timerJob?.cancel()
+        _timerState.value = current.copy(
+            remainingSeconds = breakMins * 60,
+            isRunning = false,
+            isBreakPhase = true,
+            sessionStartedAt = 0L
+        )
+        startTimer()
+        showToast("Break started · ${breakMins}m recharge")
+    }
+
     fun finishSessionEarly() {
         val s = _timerState.value
         val elapsedSec = (s.plannedMinutes * 60 - s.remainingSeconds).coerceAtLeast(0)
@@ -404,6 +473,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun onTimerFinished() {
         val s = _timerState.value
+        if (s.isBreakPhase) {
+            if (player.value?.notifFocusEnabled != false) {
+                NotificationHelper.sendByType(getApplication(), NotificationHelper.TYPE_FOCUS_COMPLETE)
+            }
+            _timerState.value = s.copy(
+                isRunning = false,
+                isBreakPhase = false,
+                remainingSeconds = s.plannedMinutes * 60,
+                sessionStartedAt = 0L
+            )
+            showToast("Break complete · Ready to lock in!")
+            return
+        }
         val exp = ProgressionCalculator.calculateFocusExp(s.plannedMinutes)
         if (player.value?.notifFocusEnabled != false) {
             NotificationHelper.sendByType(getApplication(), NotificationHelper.TYPE_FOCUS_COMPLETE)

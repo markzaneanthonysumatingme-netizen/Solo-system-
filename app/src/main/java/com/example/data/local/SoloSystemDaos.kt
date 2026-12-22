@@ -7,7 +7,6 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.example.data.model.AchievementEntity
-import com.example.data.model.AiMessageEntity
 import com.example.data.model.ExpHistoryEntity
 import com.example.data.model.FocusSessionEntity
 import com.example.data.model.PlayerProfileEntity
@@ -55,6 +54,9 @@ interface QuestDao {
 
     @Query("SELECT COUNT(*) FROM quests WHERE category = 'DAILY' AND isRecoveryQuest = 0")
     suspend fun countDailyQuests(): Int
+
+    @Query("DELETE FROM quests")
+    suspend fun deleteAllQuests()
 }
 
 @Dao
@@ -70,6 +72,9 @@ interface FocusSessionDao {
 
     @Query("SELECT COALESCE(SUM(completedMinutes), 0) FROM focus_sessions WHERE epochDay = :epochDay")
     suspend fun getFocusMinutesForDay(epochDay: Long): Int
+
+    @Query("DELETE FROM focus_sessions")
+    suspend fun deleteAllSessions()
 }
 
 @Dao
@@ -82,6 +87,12 @@ interface ExpHistoryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertEntry(entry: ExpHistoryEntity)
+
+    @Query("SELECT COUNT(*) FROM exp_history WHERE sourceTitle = :title AND epochDay = :epochDay")
+    suspend fun countHistoryByTitleForDay(title: String, epochDay: Long): Int
+
+    @Query("DELETE FROM exp_history")
+    suspend fun deleteAllHistory()
 }
 
 @Dao
@@ -97,6 +108,9 @@ interface AchievementDao {
 
     @Update
     suspend fun updateAchievement(achievement: AchievementEntity)
+
+    @Query("DELETE FROM achievements")
+    suspend fun deleteAllAchievements()
 }
 
 @Dao
@@ -115,16 +129,7 @@ interface SystemRewardDao {
 
     @Query("UPDATE system_rewards SET isEquipped = CASE WHEN id = :id THEN 1 ELSE 0 END WHERE rewardType = :rewardType")
     suspend fun equipReward(id: String, rewardType: String)
-}
 
-@Dao
-interface AiMessageDao {
-    @Query("SELECT * FROM ai_messages ORDER BY timestamp ASC")
-    fun observeMessages(): Flow<List<AiMessageEntity>>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertMessage(message: AiMessageEntity): Long
-
-    @Query("DELETE FROM ai_messages")
-    suspend fun clearAll()
+    @Query("DELETE FROM system_rewards")
+    suspend fun deleteAllRewards()
 }

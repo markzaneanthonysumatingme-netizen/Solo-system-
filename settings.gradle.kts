@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Solo System"
+rootProject.name = "System"
 
 include(":app")

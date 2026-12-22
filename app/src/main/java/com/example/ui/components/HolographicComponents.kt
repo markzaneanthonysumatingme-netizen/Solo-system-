@@ -73,9 +73,9 @@ fun SystemBackground(
                 val topOrb = if (penaltyTint) palette.danger else palette.orbTop
                 val midOrb = if (penaltyTint) Color(0xFF9333EA) else palette.orbMid
                 val bottomOrb = if (penaltyTint) Color(0xFFF43F5E) else palette.orbBottom
-                val topAlpha = if (palette.isDark) 0.24f else 0.28f
-                val midAlpha = if (palette.isDark) 0.18f else 0.22f
-                val botAlpha = if (palette.isDark) 0.14f else 0.20f
+                val topAlpha = if (palette.isDark) 0.06f else 0.14f
+                val midAlpha = if (palette.isDark) 0.04f else 0.10f
+                val botAlpha = if (palette.isDark) 0.03f else 0.08f
 
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -122,30 +122,20 @@ fun HoloPanel(
     content: @Composable BoxScope.() -> Unit
 ) {
     val palette = SoloColors
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(16.dp)
     Box(
         modifier = modifier
             .clip(shape)
             .background(backgroundColor)
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(
-                        palette.sheenTop,
-                        palette.sheenMid,
-                        Color.Transparent
-                    )
+                    colors = listOf(palette.sheenTop, Color.Transparent)
                 )
             )
             .border(
                 border = BorderStroke(
                     width = 1.dp,
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            palette.borderLight,
-                            accentColor.copy(alpha = if (palette.isDark) 0.22f else 0.28f),
-                            palette.borderSubtle
-                        )
-                    )
+                    color = if (palette.isDark) palette.borderSubtle else palette.borderSubtle
                 ),
                 shape = shape
             )

@@ -60,45 +60,79 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun AwakeningSplashOverlay(
+    player: com.example.data.model.PlayerProfileEntity,
+    equippedAuraId: String? = null,
+    dailiesRemaining: Int = 0,
+    dailiesTotal: Int = 0,
+    recoveryRemaining: Int = 0,
+    isFirstTime: Boolean = !player.hasSeenAwakening,
     onEnterSystem: () -> Unit
 ) {
     val palette = SoloColors
+    val isPenalty = !isFirstTime && player.penaltyActive && recoveryRemaining > 0
+    val accent = if (isPenalty) palette.danger else palette.primary
+    val auraColor = auraAccentColor(equippedAuraId, palette.primary)
+    val hunterClass = remember(player) {
+        com.example.data.model.ProgressionCalculator.deriveHunterClass(player)
+    }
+    val powerScore = remember(player) {
+        com.example.data.model.ProgressionCalculator.calculatePowerScore(player)
+    }
+
     var stage by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        delay(500)
-        stage = 1
-        delay(650)
-        stage = 2
-        delay(600)
-        stage = 3
+    LaunchedEffect(isFirstTime) {
+        if (isFirstTime) {
+            delay(250)
+            stage = 1
+            delay(450)
+            stage = 2
+            delay(400)
+            stage = 3
+        } else {
+            delay(120)
+            stage = 1
+            delay(180)
+            stage = 2
+            delay(180)
+            stage = 3
+        }
     }
 
     val pulseTransition = rememberInfiniteTransition(label = "glass_pulse")
     val ringScale by pulseTransition.animateFloat(
-        initialValue = 0.9f,
-        targetValue = 1.12f,
+        initialValue = 0.92f,
+        targetValue = 1.1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = FastOutSlowInEasing),
+            animation = tween(2200, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "ring_scale"
     )
+    val dotAlpha by pulseTransition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "dot_alpha"
+    )
 
-    SystemBackground {
+    SystemBackground(penaltyTint = isPenalty) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height * 0.45f)
-            val baseR = size.minDimension * 0.30f
+            val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height * 0.46f)
+            val baseR = size.minDimension * 0.34f
             drawCircle(
-                color = palette.primary.copy(alpha = 0.14f),
+                color = accent.copy(alpha = 0.14f),
                 radius = baseR * ringScale,
                 center = center,
-                style = Stroke(width = 1.5.dp.toPx())
+                style = Stroke(width = 1.2.dp.toPx())
             )
             drawCircle(
-                color = palette.borderLight.copy(alpha = 0.35f),
-                radius = baseR * 1.25f * (2f - ringScale),
+                color = palette.borderLight.copy(alpha = 0.28f),
+                radius = baseR * 1.28f * (2f - ringScale),
                 center = center,
-                style = Stroke(width = 1.dp.toPx())
+                style = Stroke(width = 0.9.dp.toPx())
             )
         }
 
@@ -106,86 +140,306 @@ fun AwakeningSplashOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 32.dp),
+                .padding(horizontal = 22.dp, vertical = 28.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            HoloPanel(
-                accentColor = palette.primary,
-                contentPadding = 28.dp,
-                modifier = Modifier.fillMaxWidth()
+            AnimatedVisibility(
+                visible = true,
+                enter = fadeIn(tween(320)) + scaleIn(tween(320), initialScale = 0.95f)
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                HoloPanel(
+                    accentColor = accent,
+                    contentPadding = 24.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Surface(
-                        color = palette.primarySoft,
-                        border = BorderStroke(1.dp, palette.borderLight),
-                        shape = RoundedCornerShape(50)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
-                            text = "System Online",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.primary,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                        )
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    Text(
-                        text = "Solo System",
-                        style = MaterialTheme.typography.displayLarge,
-                        color = palette.textPrimary,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Real Life Leveling",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = palette.textSecondary,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(24.dp))
+                        // Top System Notification header bar (anime/novel dialog motif in OS glass)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    color = accent.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+                                    shape = CircleShape,
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "!",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = accent
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = if (isFirstTime) "NOTIFICATION" else "SYSTEM LOGIN",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = accent
+                                )
+                            }
+                            Surface(
+                                color = palette.innerTileBg,
+                                border = BorderStroke(1.dp, palette.borderSubtle),
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .background(
+                                                (if (isPenalty) palette.danger else palette.success).copy(alpha = dotAlpha),
+                                                CircleShape
+                                            )
+                                    )
+                                    Text(
+                                        text = if (isPenalty) "ALERT" else "ONLINE",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textSecondary
+                                    )
+                                }
+                            }
+                        }
 
-                    AnimatedVisibility(visible = stage >= 1, enter = fadeIn()) {
-                        Text(
-                            text = "Player detected",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = palette.success
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    AnimatedVisibility(visible = stage >= 2, enter = fadeIn()) {
-                        Text(
-                            text = "Your journey begins now.",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = palette.textPrimary,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                    Spacer(Modifier.height(28.dp))
-                    AnimatedVisibility(visible = stage >= 3, enter = fadeIn() + scaleIn()) {
-                        Button(
-                            onClick = onEnterSystem,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = palette.primary,
-                                contentColor = palette.onPrimary
-                            ),
-                            shape = RoundedCornerShape(50),
+                        Spacer(Modifier.height(14.dp))
+
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(54.dp)
-                                .testTag("awakening_enter_button")
-                        ) {
+                                .height(1.dp)
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            accent.copy(alpha = 0.55f),
+                                            Color.Transparent
+                                        )
+                                    )
+                                )
+                        )
+
+                        Spacer(Modifier.height(22.dp))
+
+                        if (isFirstTime) {
                             Text(
-                                text = "Get Started",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = palette.onPrimary
+                                text = "SYSTEM",
+                                style = MaterialTheme.typography.displayLarge,
+                                color = palette.textPrimary,
+                                textAlign = TextAlign.Center
                             )
+                            Spacer(Modifier.height(12.dp))
+
+                            AnimatedVisibility(visible = stage >= 1, enter = fadeIn(tween(300))) {
+                                Text(
+                                    text = "You have been selected as a Player.",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = palette.textPrimary,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            AnimatedVisibility(visible = stage >= 2, enter = fadeIn(tween(300))) {
+                                Text(
+                                    text = "Complete daily quests, raise your attributes, and climb from E-Rank to Monarch. Do you accept?",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                            Spacer(Modifier.height(20.dp))
+                            AnimatedVisibility(visible = stage >= 2, enter = fadeIn(tween(300))) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    WelcomeMiniTile(
+                                        label = "RANK",
+                                        value = player.rank.code,
+                                        accent = accent,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    WelcomeMiniTile(
+                                        label = "LEVEL",
+                                        value = "${player.level}",
+                                        accent = palette.secondary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    WelcomeMiniTile(
+                                        label = "POINTS",
+                                        value = "+${player.availableStatPoints}",
+                                        accent = palette.tertiary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        } else {
+                            // Returning Player — Anime/Game Welcome Back frosted window
+                            PlayerAvatar(
+                                player = player,
+                                size = 72.dp,
+                                ringColor = auraColor,
+                                showEditBadge = false
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            Text(
+                                text = "Welcome back,",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = accent
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = player.name,
+                                style = MaterialTheme.typography.displayMedium,
+                                color = palette.textPrimary,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RankBadge(rank = player.rank)
+                                Surface(
+                                    color = Color(hunterClass.colorHex).copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, Color(hunterClass.colorHex).copy(alpha = 0.4f)),
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(
+                                        text = hunterClass.name,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(hunterClass.colorHex),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.height(18.dp))
+
+                            AnimatedVisibility(visible = stage >= 1, enter = fadeIn(tween(240))) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    WelcomeMiniTile(
+                                        label = "LEVEL",
+                                        value = "${player.level}",
+                                        accent = palette.primary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    WelcomeMiniTile(
+                                        label = "POWER",
+                                        value = "$powerScore",
+                                        accent = palette.secondary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    WelcomeMiniTile(
+                                        label = "STREAK",
+                                        value = "${player.streakDays}d",
+                                        accent = palette.tertiary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.height(14.dp))
+
+                            AnimatedVisibility(visible = stage >= 2, enter = fadeIn(tween(240))) {
+                                Surface(
+                                    color = palette.innerTileBg,
+                                    border = BorderStroke(1.dp, if (isPenalty) palette.danger.copy(alpha = 0.45f) else palette.borderSubtle),
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = when {
+                                            isPenalty -> "Penalty Zone active — $recoveryRemaining recovery step(s) waiting."
+                                            dailiesRemaining > 0 -> "$dailiesRemaining of $dailiesTotal daily quests ready. Shall we begin?"
+                                            dailiesTotal > 0 -> "All daily quests cleared today. Ready for focus or bonus quests."
+                                            else -> "System synchronized. Your status window is ready."
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (isPenalty) palette.danger else palette.textSecondary,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(24.dp))
+
+                        AnimatedVisibility(
+                            visible = stage >= 3 || !isFirstTime,
+                            enter = fadeIn(tween(240)) + scaleIn(tween(240), initialScale = 0.96f)
+                        ) {
+                            Button(
+                                onClick = onEnterSystem,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = accent,
+                                    contentColor = palette.onPrimary
+                                ),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp)
+                                    .testTag("awakening_enter_button")
+                            ) {
+                                Text(
+                                    text = if (isFirstTime) "Accept & Enter" else "Enter System",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = palette.onPrimary
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WelcomeMiniTile(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val palette = SoloColors
+    Surface(
+        color = palette.innerTileBg,
+        border = BorderStroke(1.dp, palette.borderSubtle),
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge,
+                color = accent
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.textMuted
+            )
         }
     }
 }

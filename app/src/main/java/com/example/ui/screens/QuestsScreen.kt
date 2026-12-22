@@ -24,9 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -54,9 +55,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import com.example.data.local.QuestTemplate
 import com.example.data.model.AttributeType
 import com.example.data.model.PlayerProfileEntity
 import com.example.data.model.ProgressionCalculator
@@ -65,9 +69,16 @@ import com.example.data.model.QuestDifficulty
 import com.example.data.model.QuestEntity
 import com.example.ui.components.GlowingProgressBar
 import com.example.ui.components.HoloPanel
+import com.example.ui.components.QuestTemplatesDialog
 import com.example.ui.components.SystemHeaderTag
 import com.example.ui.theme.SoloColors
 import kotlin.math.roundToInt
+
+private enum class QuestStatusFilter(val label: String) {
+    ALL("All"),
+    ACTIVE("Active"),
+    DONE("Done")
+}
 
 @Composable
 fun QuestsScreen(
@@ -77,18 +88,34 @@ fun QuestsScreen(
     onIncrementQuest: (QuestEntity, Int) -> Unit,
     onDeleteQuest: (QuestEntity) -> Unit,
     onCreateQuest: (String, String, QuestCategory, QuestDifficulty, AttributeType, Int) -> Unit,
+    onEditQuest: (QuestEntity, String, String, QuestCategory, QuestDifficulty, AttributeType, Int) -> Unit,
+    onAddTemplate: (QuestTemplate) -> Unit,
     onTriggerPenaltyRecovery: () -> Unit
 ) {
     val palette = SoloColors
+    val haptics = LocalHapticFeedback.current
     var selectedFilter by remember { mutableStateOf<QuestCategory?>(null) }
+    var statusFilter by remember { mutableStateOf(QuestStatusFilter.ALL) }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var editingQuest by remember { mutableStateOf<QuestEntity?>(null) }
+    var showTemplatesDialog by remember { mutableStateOf(false) }
 
-    val filtered = remember(quests, selectedFilter) {
-        if (selectedFilter == null) quests
-        else quests.filter { it.categoryEnum == selectedFilter }
+    val existingTitles = remember(quests) {
+        quests.map { it.title.trim().lowercase() }.toSet()
     }
-    val activeCount = filtered.count { !it.isCompleted }
-    val completedCount = filtered.count { it.isCompleted }
+    val filtered = remember(quests, selectedFilter, statusFilter) {
+        quests.filter { q ->
+            val catOk = selectedFilter == null || q.categoryEnum == selectedFilter
+            val statusOk = when (statusFilter) {
+                QuestStatusFilter.ALL -> true
+                QuestStatusFilter.ACTIVE -> !q.isCompleted
+                QuestStatusFilter.DONE -> q.isCompleted
+            }
+            catOk && statusOk
+        }
+    }
+    val activeCount = quests.count { !it.isCompleted }
+    val completedCount = quests.count { it.isCompleted }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -102,11 +129,35 @@ fun QuestsScreen(
                 SystemHeaderTag(
                     label = "Quests",
                     trailing = {
-                        Text(
-                            text = "$completedCount done · $activeCount active",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.textSecondary
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "$completedCount/${quests.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.textSecondary
+                            )
+                            TextButton(
+                                onClick = { showTemplatesDialog = true },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("open_templates_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LibraryAdd,
+                                    contentDescription = "Open quest packs",
+                                    tint = palette.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Packs",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = palette.primary
+                                )
+                            }
+                        }
                     }
                 )
             }
@@ -144,23 +195,40 @@ fun QuestsScreen(
             }
 
             item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
-                        ThemedFilterChip(
-                            label = "All",
-                            selected = selectedFilter == null,
-                            accent = palette.primary,
-                            onClick = { selectedFilter = null }
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        QuestStatusFilter.entries.forEach { sf ->
+                            val countLabel = when (sf) {
+                                QuestStatusFilter.ALL -> "All (${quests.size})"
+                                QuestStatusFilter.ACTIVE -> "Active ($activeCount)"
+                                QuestStatusFilter.DONE -> "Done ($completedCount)"
+                            }
+                            ThemedFilterChip(
+                                label = countLabel,
+                                selected = statusFilter == sf,
+                                accent = palette.secondary,
+                                onClick = { statusFilter = sf }
+                            )
+                        }
                     }
-                    items(QuestCategory.entries) { category ->
-                        val accent = if (category == QuestCategory.PENALTY) palette.danger else palette.primary
-                        ThemedFilterChip(
-                            label = category.displayName,
-                            selected = selectedFilter == category,
-                            accent = accent,
-                            onClick = { selectedFilter = category }
-                        )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            ThemedFilterChip(
+                                label = "All Types",
+                                selected = selectedFilter == null,
+                                accent = palette.primary,
+                                onClick = { selectedFilter = null }
+                            )
+                        }
+                        items(QuestCategory.entries) { category ->
+                            val accent = if (category == QuestCategory.PENALTY) palette.danger else palette.primary
+                            ThemedFilterChip(
+                                label = category.displayName,
+                                selected = selectedFilter == category,
+                                accent = accent,
+                                onClick = { selectedFilter = category }
+                            )
+                        }
                     }
                 }
             }
@@ -183,7 +251,7 @@ fun QuestsScreen(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "Tap + to add a custom quest, or ask System AI for tailored suggestions.",
+                                text = "Tap + to add a custom quest to your list.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.textSecondary
                             )
@@ -207,8 +275,12 @@ fun QuestsScreen(
                 items(filtered, key = { it.id }) { quest ->
                     QuestCard(
                         quest = quest,
-                        onComplete = { onCompleteQuest(quest) },
+                        onComplete = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onCompleteQuest(quest)
+                        },
                         onIncrement = { d -> onIncrementQuest(quest, d) },
+                        onEdit = { editingQuest = quest },
                         onDelete = { onDeleteQuest(quest) }
                     )
                 }
@@ -233,12 +305,36 @@ fun QuestsScreen(
     }
 
     if (showCreateDialog) {
-        CreateQuestDialog(
+        QuestEditorDialog(
+            initialQuest = null,
             onDismiss = { showCreateDialog = false },
-            onCreate = { title, desc, cat, diff, attr, target ->
+            onSave = { title, desc, cat, diff, attr, target ->
                 onCreateQuest(title, desc, cat, diff, attr, target)
                 showCreateDialog = false
             }
+        )
+    }
+
+    val questToEdit = editingQuest
+    if (questToEdit != null) {
+        QuestEditorDialog(
+            initialQuest = questToEdit,
+            onDismiss = { editingQuest = null },
+            onSave = { title, desc, cat, diff, attr, target ->
+                onEditQuest(questToEdit, title, desc, cat, diff, attr, target)
+                editingQuest = null
+            }
+        )
+    }
+
+    if (showTemplatesDialog) {
+        QuestTemplatesDialog(
+            existingTitles = existingTitles,
+            onAddTemplate = { tpl ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onAddTemplate(tpl)
+            },
+            onDismiss = { showTemplatesDialog = false }
         )
     }
 }
@@ -278,6 +374,7 @@ private fun QuestCard(
     quest: QuestEntity,
     onComplete: () -> Unit,
     onIncrement: (Int) -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     val palette = SoloColors
@@ -315,25 +412,32 @@ private fun QuestCard(
                     )
                     GlassPillBadge(text = diff.displayName, color = Color(diff.colorHex))
                     GlassPillBadge(text = attr.code, color = Color(attr.colorHex))
-                    if (quest.isAiGenerated) {
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!quest.isCompleted && !quest.isRecoveryQuest) {
+                        IconButton(
+                            onClick = onEdit,
+                            modifier = Modifier.testTag("edit_quest_${quest.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Edit quest",
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.testTag("delete_quest_${quest.id}")
+                    ) {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = "AI generated quest",
-                            tint = palette.secondary,
-                            modifier = Modifier.size(14.dp)
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete quest",
+                            tint = palette.textMuted,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.testTag("delete_quest_${quest.id}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Delete quest",
-                        tint = palette.textMuted,
-                        modifier = Modifier.size(18.dp)
-                    )
                 }
             }
 
@@ -488,17 +592,19 @@ private fun GlassPillBadge(text: String, color: Color) {
 }
 
 @Composable
-private fun CreateQuestDialog(
+private fun QuestEditorDialog(
+    initialQuest: QuestEntity?,
     onDismiss: () -> Unit,
-    onCreate: (String, String, QuestCategory, QuestDifficulty, AttributeType, Int) -> Unit
+    onSave: (String, String, QuestCategory, QuestDifficulty, AttributeType, Int) -> Unit
 ) {
     val palette = SoloColors
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(QuestCategory.DAILY) }
-    var difficulty by remember { mutableStateOf(QuestDifficulty.NORMAL) }
-    var attribute by remember { mutableStateOf(AttributeType.DISC) }
-    var targetCount by remember { mutableIntStateOf(1) }
+    val isEditing = initialQuest != null
+    var title by remember(initialQuest?.id) { mutableStateOf(initialQuest?.title ?: "") }
+    var description by remember(initialQuest?.id) { mutableStateOf(initialQuest?.description ?: "") }
+    var category by remember(initialQuest?.id) { mutableStateOf(initialQuest?.categoryEnum ?: QuestCategory.DAILY) }
+    var difficulty by remember(initialQuest?.id) { mutableStateOf(initialQuest?.difficultyEnum ?: QuestDifficulty.NORMAL) }
+    var attribute by remember(initialQuest?.id) { mutableStateOf(initialQuest?.attributeEnum ?: AttributeType.DISC) }
+    var targetCount by remember(initialQuest?.id) { mutableIntStateOf(initialQuest?.targetCount ?: 1) }
 
     val previewExp = ProgressionCalculator.calculateQuestExp(difficulty, category)
 
@@ -508,7 +614,7 @@ private fun CreateQuestDialog(
         shape = RoundedCornerShape(24.dp),
         title = {
             Text(
-                text = "New Quest",
+                text = if (isEditing) "Edit Quest" else "New Quest",
                 style = MaterialTheme.typography.headlineMedium,
                 color = palette.textPrimary
             )
@@ -615,7 +721,7 @@ private fun CreateQuestDialog(
                 onClick = {
                     val clean = title.trim()
                     if (clean.isNotEmpty()) {
-                        onCreate(clean, description.trim(), category, difficulty, attribute, targetCount)
+                        onSave(clean, description.trim(), category, difficulty, attribute, targetCount)
                     }
                 },
                 enabled = title.trim().isNotEmpty(),
@@ -628,7 +734,7 @@ private fun CreateQuestDialog(
                     .height(48.dp)
                     .testTag("save_quest_button")
             ) {
-                Text("Add Quest", style = MaterialTheme.typography.labelLarge)
+                Text(if (isEditing) "Save Changes" else "Add Quest", style = MaterialTheme.typography.labelLarge)
             }
         },
         dismissButton = {

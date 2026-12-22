@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,11 +18,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -37,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AchievementEntity
@@ -56,6 +62,7 @@ import com.example.data.model.PlayerProfileEntity
 import com.example.data.model.ProgressionCalculator
 import com.example.data.model.QuestEntity
 import com.example.data.model.SystemRewardEntity
+import com.example.ui.components.ActivityHeatmapCard
 import com.example.ui.components.CompletionArcRing
 import com.example.ui.components.GlassStyleSelector
 import com.example.ui.components.GlowingProgressBar
@@ -108,7 +115,8 @@ fun AnalyticsScreen(
     onSaveNotifPrefs: (Boolean, Boolean, Boolean, Boolean, Boolean, Int, Int) -> Unit,
     onSendTestNotif: () -> Unit,
     onTriggerDailyReset: () -> Unit,
-    onTriggerPenaltyDemo: () -> Unit
+    onTriggerPenaltyDemo: () -> Unit,
+    onResetAllProgress: () -> Unit
 ) {
     val palette = SoloColors
     var subTab by remember { mutableStateOf(StatsSubTab.ANALYTICS) }
@@ -164,6 +172,7 @@ fun AnalyticsScreen(
             )
             StatsSubTab.SETTINGS -> SystemSettingsContent(
                 player = player,
+                quests = quests,
                 hasNotifPermission = hasNotifPermission,
                 selectedTheme = selectedTheme,
                 selectedGlass = selectedGlass,
@@ -177,7 +186,8 @@ fun AnalyticsScreen(
                 onSaveNotifPrefs = onSaveNotifPrefs,
                 onSendTestNotif = onSendTestNotif,
                 onTriggerDailyReset = onTriggerDailyReset,
-                onTriggerPenaltyDemo = onTriggerPenaltyDemo
+                onTriggerPenaltyDemo = onTriggerPenaltyDemo,
+                onResetAllProgress = onResetAllProgress
             )
         }
     }
@@ -312,6 +322,11 @@ private fun AnalyticsTabContent(
                     )
                 }
             }
+        }
+
+        // 28-Day Consistency Heatmap
+        item {
+            ActivityHeatmapCard(expHistory = expHistory)
         }
 
         // EXP History Line Chart
@@ -492,6 +507,7 @@ private fun BadgesRewardsContent(
 @Composable
 private fun SystemSettingsContent(
     player: PlayerProfileEntity,
+    quests: List<QuestEntity>,
     hasNotifPermission: Boolean,
     selectedTheme: SoloThemeStyle,
     selectedGlass: GlassSurfaceStyle,
@@ -505,9 +521,12 @@ private fun SystemSettingsContent(
     onSaveNotifPrefs: (Boolean, Boolean, Boolean, Boolean, Boolean, Int, Int) -> Unit,
     onSendTestNotif: () -> Unit,
     onTriggerDailyReset: () -> Unit,
-    onTriggerPenaltyDemo: () -> Unit
+    onTriggerPenaltyDemo: () -> Unit,
+    onResetAllProgress: () -> Unit
 ) {
     val palette = SoloColors
+    val context = LocalContext.current
+    var showResetConfirm by remember { mutableStateOf(false) }
     var nameInput by remember(player.name) { mutableStateOf(player.name) }
     var targetMins by remember(player.dailyFocusTargetMinutes) { mutableIntStateOf(player.dailyFocusTargetMinutes) }
 
@@ -761,9 +780,89 @@ private fun SystemSettingsContent(
                         Spacer(Modifier.width(8.dp))
                         Text("Assign Recovery Challenge", style = MaterialTheme.typography.labelMedium, color = palette.danger)
                     }
+                    OutlinedButton(
+                        onClick = {
+                            val summary = ProgressionCalculator.buildShareSummaryText(
+                                player = player,
+                                completedQuests = quests.count { it.isCompleted },
+                                totalQuests = quests.size
+                            )
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, summary)
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "Share Hunter Card"))
+                        },
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, palette.borderSubtle),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("share_hunter_card_button")
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, tint = palette.primary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Share Hunter Card", style = MaterialTheme.typography.labelMedium, color = palette.primary)
+                    }
+                    OutlinedButton(
+                        onClick = { showResetConfirm = true },
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, palette.danger.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("reset_progress_button")
+                    ) {
+                        Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = palette.danger, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Reset All Progress", style = MaterialTheme.typography.labelMedium, color = palette.danger)
+                    }
                 }
             }
         }
+    }
+
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            containerColor = palette.dialogBg,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "Reset All Progress?",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = palette.textPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "This resets your level, EXP, quests, focus logs, streaks, and badges back to Level 1. Your name, photo, and theme stay saved.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResetConfirm = false
+                        onResetAllProgress()
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.danger,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Text("Reset", style = MaterialTheme.typography.labelLarge)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirm = false }, modifier = Modifier.height(48.dp)) {
+                    Text("Cancel", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                }
+            }
+        )
     }
 }
 
