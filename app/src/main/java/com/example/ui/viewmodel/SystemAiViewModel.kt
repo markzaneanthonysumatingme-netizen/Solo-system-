@@ -84,9 +84,15 @@ class SystemAiViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "AI chat failed", e)
-                _aiState.value = AiUiState.Error(
-                    e.localizedMessage ?: "System AI could not connect. Verify internet connection."
-                )
+                val raw = e.localizedMessage.orEmpty()
+                val friendly = when {
+                    raw.contains("FirebaseApp is not initialized", ignoreCase = true) ->
+                        "System AI isn't connected in this APK build yet (missing Firebase setup). All quests, timer, stats, themes, and avatar features work fully offline."
+                    raw.contains("app check", ignoreCase = true) ->
+                        "System AI is blocked by App Check verification in this standalone APK. Register the device App Check token in Firebase Console to enable AI chat."
+                    else -> raw.ifBlank { "System AI could not connect. Verify internet connection." }
+                }
+                _aiState.value = AiUiState.Error(friendly)
             }
         }
     }
@@ -117,9 +123,15 @@ class SystemAiViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "AI quest generation failed", e)
-                _aiState.value = AiUiState.Error(
-                    e.localizedMessage ?: "Unable to generate AI quests right now."
-                )
+                val raw = e.localizedMessage.orEmpty()
+                val friendly = when {
+                    raw.contains("FirebaseApp is not initialized", ignoreCase = true) ->
+                        "System AI isn't connected in this APK build yet (missing Firebase setup). All other features work offline."
+                    raw.contains("app check", ignoreCase = true) ->
+                        "System AI is blocked by App Check verification in this standalone APK."
+                    else -> raw.ifBlank { "Unable to generate AI quests right now." }
+                }
+                _aiState.value = AiUiState.Error(friendly)
             }
         }
     }
