@@ -37,8 +37,10 @@ jobs:
           "$SDKMANAGER" --install "platform-tools" || true
           "$SDKMANAGER" --install "platforms;android-37.0" || "$SDKMANAGER" --install "platforms;android-37" || true
 
-      - name: Set up Gradle
+      - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
 
       - name: Prepare debug keystore
         run: |
@@ -60,8 +62,12 @@ jobs:
 
       - name: Build installable debug APK
         run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          else
+            gradle :app:assembleDebug --no-daemon --stacktrace
+          fi
           cp app/build/outputs/apk/debug/app-debug.apk Solo-System.apk
           ls -lh Solo-System.apk
 
