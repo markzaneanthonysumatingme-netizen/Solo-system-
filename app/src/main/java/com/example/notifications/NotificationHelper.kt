@@ -16,16 +16,16 @@ import com.example.R
 
 object NotificationHelper {
 
-    const val CHANNEL_DAILY = "solo_daily_quests"
-    const val CHANNEL_FOCUS = "solo_focus_timer"
-    const val CHANNEL_DEADLINE = "solo_deadline_reset"
-    const val CHANNEL_STREAK = "solo_streak_updates"
+    const val CHANNEL_DAILY = "system_daily_reminders"
+    const val CHANNEL_FOCUS = "system_focus_timer"
+    const val CHANNEL_DEADLINE = "system_deadlines"
+    const val CHANNEL_STREAK = "system_habit_streaks"
 
     const val TYPE_DAILY_REMINDER = "daily_reminder"
     const val TYPE_FOCUS_REMINDER = "focus_reminder"
-    const val TYPE_DEADLINE = "quest_deadline"
-    const val TYPE_DAILY_RESET = "daily_reset"
-    const val TYPE_STREAK = "streak_update"
+    const val TYPE_DEADLINE = "task_deadline"
+    const val TYPE_DAILY_RESET = "daily_summary"
+    const val TYPE_STREAK = "habit_checkin"
     const val TYPE_FOCUS_COMPLETE = "focus_complete"
 
     fun createChannels(context: Context) {
@@ -37,22 +37,22 @@ object NotificationHelper {
                 CHANNEL_DAILY,
                 context.getString(R.string.notif_channel_daily),
                 NotificationManager.IMPORTANCE_DEFAULT
-            ).apply { description = "Daily System quest reminders" },
+            ).apply { description = "Daily habit and task check-in reminders" },
             NotificationChannel(
                 CHANNEL_FOCUS,
                 context.getString(R.string.notif_channel_focus),
                 NotificationManager.IMPORTANCE_HIGH
-            ).apply { description = "Lock-In focus session alerts and completions" },
+            ).apply { description = "Focus timer alerts and session completions" },
             NotificationChannel(
                 CHANNEL_DEADLINE,
                 context.getString(R.string.notif_channel_deadline),
                 NotificationManager.IMPORTANCE_DEFAULT
-            ).apply { description = "Quest deadlines and midnight daily reset alerts" },
+            ).apply { description = "Upcoming task deadlines and daily summaries" },
             NotificationChannel(
                 CHANNEL_STREAK,
                 context.getString(R.string.notif_channel_streak),
                 NotificationManager.IMPORTANCE_DEFAULT
-            ).apply { description = "Streak milestones and rank promotion alerts" }
+            ).apply { description = "Habit consistency and streak reminders" }
         )
         mgr.createNotificationChannels(channels)
     }
@@ -60,8 +60,7 @@ object NotificationHelper {
     fun hasNotificationPermission(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
+                context, Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
         } else {
             NotificationManagerCompat.from(context).areNotificationsEnabled()
@@ -76,6 +75,9 @@ object NotificationHelper {
         body: String
     ) {
         if (!hasNotificationPermission(context)) return
+        if (channelId != CHANNEL_FOCUS && com.example.data.repository.ClockPreferencesStore.isInQuietHoursNow(context)) {
+            return
+        }
         createChannels(context)
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
@@ -89,7 +91,7 @@ object NotificationHelper {
         )
 
         val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.drawable.ic_notif_solo)
+            .setSmallIcon(R.drawable.ic_notif_system)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -103,42 +105,40 @@ object NotificationHelper {
 
         try {
             NotificationManagerCompat.from(context).notify(notificationId, notification)
-        } catch (_: SecurityException) {
-            // Permission revoked mid-flight; safely ignore
-        }
+        } catch (_: SecurityException) {}
     }
 
     fun sendByType(context: Context, type: String) {
         when (type) {
             TYPE_DAILY_REMINDER -> sendNotification(
                 context, 1001, CHANNEL_DAILY,
-                "Daily Quests Ready",
-                "Your daily training protocol awaits. Complete quests to earn EXP and protect your streak."
+                "Daily Check-In",
+                "Review today's tasks, habits, and schedule."
             )
             TYPE_FOCUS_REMINDER -> sendNotification(
                 context, 1002, CHANNEL_FOCUS,
-                "Lock-In Reminder",
-                "Time to enter deep focus. One 25-minute Pomodoro block grants +130 EXP."
+                "Focus Session Reminder",
+                "Set aside a quiet block to finish your top priority."
             )
             TYPE_DEADLINE -> sendNotification(
                 context, 1003, CHANNEL_DEADLINE,
-                "Quest Deadline Soon",
-                "Daily quests reset tonight. Finish remaining objectives to keep your streak strong."
+                "Upcoming Deadlines",
+                "Check any remaining tasks scheduled for today."
             )
             TYPE_DAILY_RESET -> sendNotification(
                 context, 1004, CHANNEL_DEADLINE,
-                "Daily Cycle Refreshed",
-                "A new cycle has begun. Your daily quests are ready."
+                "New Day Ready",
+                "Today's habits and schedule are ready."
             )
             TYPE_STREAK -> sendNotification(
                 context, 1005, CHANNEL_STREAK,
-                "Streak Check-In",
-                "Keep your momentum going—complete one quest or focus block today."
+                "Habit Consistency",
+                "Log today's habits to keep your streaks moving."
             )
             TYPE_FOCUS_COMPLETE -> sendNotification(
                 context, 1006, CHANNEL_FOCUS,
-                "Lock-In Complete",
-                "Focus cycle cleared! EXP and attribute progress have been added to your status."
+                "Focus Session Complete",
+                "Your timed focus session has ended."
             )
         }
     }

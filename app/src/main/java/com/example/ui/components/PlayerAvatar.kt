@@ -1,9 +1,9 @@
 package com.example.ui.components
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,17 +13,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -33,315 +31,166 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.R
-import com.example.data.model.PlayerProfileEntity
-import com.example.ui.theme.SoloColors
-import com.example.util.AvatarStorage
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import androidx.compose.ui.window.Dialog
+import com.example.data.model.UserProfileEntity
+import com.example.ui.theme.AppColors
+import java.io.File
+
+private val AVATAR_TINTS = listOf(
+    Color(0xFF3B82F6), Color(0xFF8B5CF6), Color(0xFF10B981), Color(0xFF06B6D4),
+    Color(0xFFF97316), Color(0xFFEC4899), Color(0xFF64748B), Color(0xFFEF4444)
+)
 
 @Composable
-fun auraAccentColor(equippedAuraId: String?, fallback: Color = SoloColors.primary): Color {
-    return when (equippedAuraId) {
-        "aura_violet" -> Color(0xFFC084FC)
-        "aura_gold" -> Color(0xFFFBBF24)
-        "aura_cyan" -> Color(0xFF38BDF8)
-        else -> fallback
-    }
-}
-
-@Composable
-fun PlayerAvatar(
-    player: PlayerProfileEntity,
-    size: Dp = 64.dp,
-    modifier: Modifier = Modifier,
+fun UserAvatar(
+    profile: UserProfileEntity,
+    size: Dp = 44.dp,
     showEditBadge: Boolean = false,
-    ringColor: Color = SoloColors.primary,
     onClick: (() -> Unit)? = null
 ) {
-    val palette = SoloColors
-
-    // Decode custom avatar bitmap asynchronously off the main thread to keep UI silky smooth
-    val customBitmap by produceState<ImageBitmap?>(
-        initialValue = null,
-        key1 = player.customAvatarPath
-    ) {
-        value = if (player.customAvatarPath.isBlank()) {
-            null
-        } else {
-            withContext(Dispatchers.IO) {
-                AvatarStorage.loadBitmap(player.customAvatarPath)?.asImageBitmap()
-            }
-        }
+    val customBitmap = remember(profile.customAvatarPath) {
+        if (profile.customAvatarPath.isNotBlank()) {
+            val file = File(profile.customAvatarPath)
+            if (file.exists()) runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull() else null
+        } else null
     }
+    val initial = profile.name.trim().firstOrNull()?.uppercase() ?: "U"
+    val tint = AVATAR_TINTS[profile.avatarIndex.coerceIn(0, AVATAR_TINTS.lastIndex)]
 
-    val containerModifier = if (onClick != null) {
-        modifier
+    Box(
+        modifier = Modifier
             .size(size)
-            .clickable(onClick = onClick)
-    } else {
-        modifier.size(size)
-    }
-
-    Box(modifier = containerModifier, contentAlignment = Alignment.Center) {
-        val avatarBoxModifier = Modifier
-            .fillMaxSize()
             .clip(CircleShape)
-            .border(2.dp, ringColor.copy(alpha = 0.9f), CircleShape)
-
-        when {
-            customBitmap != null -> {
-                Image(
-                    bitmap = customBitmap!!,
-                    contentDescription = "Player profile picture",
-                    contentScale = ContentScale.Crop,
-                    modifier = avatarBoxModifier
-                )
-            }
-            player.avatarIndex == 1 -> {
-                PresetOrbAvatar(
-                    initial = player.name.firstOrNull()?.uppercase() ?: "S",
-                    gradient = listOf(Color(0xFF38BDF8), Color(0xFF3B82F6)),
-                    modifier = avatarBoxModifier
-                )
-            }
-            player.avatarIndex == 2 -> {
-                PresetOrbAvatar(
-                    initial = player.name.firstOrNull()?.uppercase() ?: "S",
-                    gradient = listOf(Color(0xFFA78BFA), Color(0xFF4F46E5)),
-                    modifier = avatarBoxModifier
-                )
-            }
-            player.avatarIndex == 3 -> {
-                PresetOrbAvatar(
-                    initial = player.name.firstOrNull()?.uppercase() ?: "S",
-                    gradient = listOf(Color(0xFFFCD34D), Color(0xFFF97316)),
-                    modifier = avatarBoxModifier
-                )
-            }
-            else -> {
-                Image(
-                    painter = painterResource(id = R.drawable.img_player_avatar),
-                    contentDescription = "Default player avatar",
-                    contentScale = ContentScale.Crop,
-                    modifier = avatarBoxModifier
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) {
+        if (customBitmap != null) {
+            Image(
+                bitmap = customBitmap,
+                contentDescription = "Profile photo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clip(CircleShape)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(tint.copy(alpha = 0.22f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = initial,
+                    style = if (size >= 56.dp) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = tint
                 )
             }
         }
-
         if (showEditBadge) {
             Surface(
-                color = palette.dialogBg,
-                border = BorderStroke(1.5.dp, ringColor),
+                color = AppColors.buttonColor,
                 shape = CircleShape,
                 modifier = Modifier
+                    .size(22.dp)
                     .align(Alignment.BottomEnd)
-                    .size(24.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Rounded.CameraAlt,
-                        contentDescription = "Change profile picture",
-                        tint = ringColor,
-                        modifier = Modifier.size(13.dp)
+                        Icons.Rounded.Edit,
+                        contentDescription = "Change avatar",
+                        tint = AppColors.onButton,
+                        modifier = Modifier.size(12.dp)
                     )
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PresetOrbAvatar(
-    initial: String,
-    gradient: List<Color>,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier.background(Brush.linearGradient(gradient)),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = initial,
-            style = MaterialTheme.typography.headlineLarge,
-            color = Color(0xFF060912)
-        )
     }
 }
 
 @Composable
 fun AvatarPickerDialog(
-    player: PlayerProfileEntity,
-    equippedAuraId: String? = null,
+    profile: UserProfileEntity,
     onDismiss: () -> Unit,
     onPickFromGallery: () -> Unit,
     onSelectPreset: (Int) -> Unit,
     onRemoveCustomPhoto: () -> Unit
 ) {
-    val palette = SoloColors
-    val ringColor = auraAccentColor(equippedAuraId, palette.primary)
-    val presets = listOf(
-        0 to "Hunter",
-        1 to "Sky",
-        2 to "Violet",
-        3 to "Gold"
-    )
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.dialogBg,
-        shape = RoundedCornerShape(24.dp),
-        title = {
-            Text(
-                text = "Profile Picture",
-                style = MaterialTheme.typography.headlineMedium,
-                color = palette.textPrimary
-            )
-        },
-        text = {
+    val initial = profile.name.trim().firstOrNull()?.uppercase() ?: "U"
+    Dialog(onDismissRequest = onDismiss) {
+        GlassDialogSurface {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                PlayerAvatar(
-                    player = player,
-                    size = 96.dp,
-                    ringColor = ringColor
-                )
-
+                Text("Profile Picture", style = MaterialTheme.typography.titleLarge, color = AppColors.textPrimary)
                 Button(
                     onClick = onPickFromGallery,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.primary,
-                        contentColor = palette.onPrimary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("pick_gallery_avatar_button")
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.buttonColor, contentColor = AppColors.onButton),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PhotoLibrary,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Choose from Gallery",
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    Text("Choose Photo")
                 }
-
-                Column(
+                Text("Or pick a color avatar", style = MaterialTheme.typography.labelLarge, color = AppColors.textSecondary)
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = "Presets",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.textSecondary
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        presets.forEach { (idx, label) ->
-                            val isSelected = player.customAvatarPath.isBlank() && player.avatarIndex == idx
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onSelectPreset(idx) }
-                                    .padding(4.dp)
-                                    .testTag("avatar_preset_$idx")
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    PlayerAvatar(
-                                        player = player.copy(avatarIndex = idx, customAvatarPath = ""),
-                                        size = 52.dp,
-                                        ringColor = if (isSelected) palette.primary else palette.borderSubtle
-                                    )
-                                    if (isSelected) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(52.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.Black.copy(alpha = 0.42f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = "Selected preset",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isSelected) palette.primary else palette.textSecondary
-                                )
-                            }
+                    AVATAR_TINTS.take(4).forEachIndexed { idx, color ->
+                        val selected = profile.customAvatarPath.isBlank() && profile.avatarIndex == idx
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(color.copy(alpha = if (selected) 0.35f else 0.18f))
+                                .clickable { onSelectPreset(idx) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(initial, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color)
                         }
                     }
                 }
-
-                if (player.customAvatarPath.isNotBlank()) {
-                    OutlinedButton(
-                        onClick = onRemoveCustomPhoto,
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, palette.danger.copy(alpha = 0.5f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("remove_custom_avatar_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = null,
-                            tint = palette.danger,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "Remove Custom Photo",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.danger
-                        )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    AVATAR_TINTS.drop(4).forEachIndexed { offset, color ->
+                        val idx = offset + 4
+                        val selected = profile.customAvatarPath.isBlank() && profile.avatarIndex == idx
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(color.copy(alpha = if (selected) 0.35f else 0.18f))
+                                .clickable { onSelectPreset(idx) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(initial, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color)
+                        }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    if (profile.customAvatarPath.isNotBlank()) {
+                        TextButton(onClick = onRemoveCustomPhoto, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("Remove Photo", color = AppColors.danger)
+                        }
+                    }
+                    OutlinedButton(onClick = onDismiss, shape = RoundedCornerShape(12.dp), modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Done", color = AppColors.textPrimary)
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.height(48.dp)
-            ) {
-                Text(
-                    text = "Done",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = palette.primary
-                )
-            }
         }
-    )
+    }
 }

@@ -26,7 +26,7 @@ object AvatarStorage {
             val cropped = centerCropSquare(bitmap, TARGET_SIZE_PX)
 
             val dir = File(context.filesDir, AVATAR_DIR).apply { if (!exists()) mkdirs() }
-            val outFile = File(dir, "player_avatar_${System.currentTimeMillis()}.jpg")
+            val outFile = File(dir, "user_avatar_${System.currentTimeMillis()}.jpg")
             FileOutputStream(outFile).use { stream ->
                 cropped.compress(Bitmap.CompressFormat.JPEG, 90, stream)
             }

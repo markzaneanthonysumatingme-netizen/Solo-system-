@@ -1,135 +1,127 @@
 package com.example.notifications
 
-import android.app.AlarmManager
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
-import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.example.MainActivity
-import com.example.R
-import com.example.util.SoundEffect
-import com.example.util.SoundManager
+import com.example.data.local.SoloSystemDatabase
+import com.example.data.model.AlarmTone
+import com.example.data.model.DayScheduleHelper
+import com.example.data.model.NotificationLogEntity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
+/**
+ * Receives custom/habit/training alarm triggers and delegates playback to AlarmForegroundService
+ * so looping sound, vibration, wake lock, and full-screen alarm UI survive background kills.
+ */
 class AlarmActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val alarmId = intent.getLongExtra(EXTRA_ALARM_ID, 0L)
         val label = intent.getStringExtra(EXTRA_ALARM_LABEL) ?: "SYSTEM Alarm"
+        val soundType = intent.getStringExtra(EXTRA_SOUND_TYPE) ?: AlarmTone.SYSTEM_CHIME.id
+        val vibrate = intent.getBooleanExtra(EXTRA_VIBRATE, true)
+        val repeatCsv = intent.getStringExtra(EXTRA_REPEAT_CSV).orEmpty()
         val notifId = 4000 + alarmId.toInt().coerceAtLeast(0)
 
         when (intent.action) {
             ACTION_DISMISS -> {
                 NotificationManagerCompat.from(context).cancel(notifId)
+                AlarmForegroundService.sendAction(context, AlarmForegroundService.ACTION_STOP, alarmId = alarmId)
             }
             ACTION_SNOOZE -> {
-                val mins = intent.getIntExtra(EXTRA_SNOOZE_MINS, 5)
+                val meta = if (alarmId > 0L) {
+                    com.example.data.repository.ClockPreferencesStore.loadAlarmMeta(context, alarmId)
+                } else com.example.data.repository.AlarmMeta()
+                val soundPrefs = com.example.data.repository.SoundPreferencesStore.loadPreferences(context)
+                val resolvedVolume = if (meta.volume > 0f) meta.volume else soundPrefs.alarmVolume
+                val mins = intent.getIntExtra(EXTRA_SNOOZE_MINS, meta.snoozeMinutes).coerceIn(1, 60)
                 NotificationManagerCompat.from(context).cancel(notifId)
-                val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-                val triggerIntent = Intent(context, AlarmActionReceiver::class.java).apply {
-                    action = ACTION_FIRE
-                    putExtra(EXTRA_ALARM_ID, alarmId)
-                    putExtra(EXTRA_ALARM_LABEL, label)
-                }
-                val pi = PendingIntent.getBroadcast(
-                    context,
-                    notifId + 1000,
-                    triggerIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                am.setAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    System.currentTimeMillis() + mins * 60_000L,
-                    pi
+                AlarmForegroundService.sendAction(
+                    context = context,
+                    action = AlarmForegroundService.ACTION_SNOOZE,
+                    alarmId = alarmId,
+                    label = label,
+                    soundType = soundType,
+                    vibrate = vibrate,
+                    volume = resolvedVolume,
+                    snoozeMins = mins,
+                    kind = AlarmForegroundService.KIND_CUSTOM,
+                    customSoundUri = meta.customSoundUri,
+                    soundId = meta.soundId
                 )
             }
             else -> {
-                if (!NotificationHelper.hasNotificationPermission(context)) return
-                ensureAlarmChannel(context)
-                SoundManager.playSfx(SoundEffect.ALARM)
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val db = SoloSystemDatabase.getInstance(context)
+                        val entity = if (alarmId > 0L) db.alarmDao().getById(alarmId) else null
+                        val finalLabel = entity?.label ?: label
+                        val finalSound = entity?.soundType ?: soundType
+                        val finalVibrate = entity?.vibrate ?: vibrate
+                        val finalRepeat = entity?.repeatDaysCsv ?: repeatCsv
 
-                val openPending = PendingIntent.getActivity(
-                    context,
-                    notifId,
-                    Intent(context, MainActivity::class.java),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                val dismissPending = PendingIntent.getBroadcast(
-                    context,
-                    notifId + 100,
-                    Intent(context, AlarmActionReceiver::class.java).apply {
-                        action = ACTION_DISMISS
-                        putExtra(EXTRA_ALARM_ID, alarmId)
-                        putExtra(EXTRA_ALARM_LABEL, label)
-                    },
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                val snooze5 = PendingIntent.getBroadcast(
-                    context,
-                    notifId + 200,
-                    Intent(context, AlarmActionReceiver::class.java).apply {
-                        action = ACTION_SNOOZE
-                        putExtra(EXTRA_ALARM_ID, alarmId)
-                        putExtra(EXTRA_ALARM_LABEL, label)
-                        putExtra(EXTRA_SNOOZE_MINS, 5)
-                    },
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                val snooze10 = PendingIntent.getBroadcast(
-                    context,
-                    notifId + 300,
-                    Intent(context, AlarmActionReceiver::class.java).apply {
-                        action = ACTION_SNOOZE
-                        putExtra(EXTRA_ALARM_ID, alarmId)
-                        putExtra(EXTRA_ALARM_LABEL, label)
-                        putExtra(EXTRA_SNOOZE_MINS, 10)
-                    },
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
+                        // Reschedule next occurrence (or turn off one-time alarm)
+                        if (entity != null) {
+                            if (DayScheduleHelper.parseDays(finalRepeat).isEmpty()) {
+                                db.alarmDao().update(entity.copy(isEnabled = false, lastTriggeredAt = System.currentTimeMillis()))
+                            } else {
+                                db.alarmDao().update(entity.copy(lastTriggeredAt = System.currentTimeMillis()))
+                                SystemAlarmScheduler.scheduleCustomAlarm(context, entity)
+                            }
+                        }
 
-                val notif = NotificationCompat.Builder(context, CHANNEL_ALARMS)
-                    .setSmallIcon(R.drawable.ic_notif_solo)
-                    .setContentTitle(label)
-                    .setContentText("SYSTEM reminder triggered. Tap to open or snooze.")
-                    .setPriority(NotificationCompat.PRIORITY_HIGH)
-                    .setCategory(NotificationCompat.CATEGORY_ALARM)
-                    .setAutoCancel(true)
-                    .setContentIntent(openPending)
-                    .addAction(0, "Snooze 5m", snooze5)
-                    .addAction(0, "Snooze 10m", snooze10)
-                    .addAction(0, "Dismiss", dismissPending)
-                    .build()
-                try {
-                    NotificationManagerCompat.from(context).notify(notifId, notif)
-                } catch (_: SecurityException) {}
+                        db.notificationLogDao().insert(
+                            NotificationLogEntity(
+                                title = "Alarm: $finalLabel",
+                                message = "Triggered at ${
+                                    DayScheduleHelper.formatTime(
+                                        java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),
+                                        java.util.Calendar.getInstance().get(java.util.Calendar.MINUTE)
+                                    )
+                                }",
+                                type = "ALARM"
+                            )
+                        )
+
+                        val meta = if (alarmId > 0L) {
+                            com.example.data.repository.ClockPreferencesStore.loadAlarmMeta(context, alarmId)
+                        } else com.example.data.repository.AlarmMeta()
+                        val soundPrefs = com.example.data.repository.SoundPreferencesStore.loadPreferences(context)
+                        val resolvedVolume = if (meta.volume > 0f) meta.volume else soundPrefs.alarmVolume
+
+                        AlarmForegroundService.startRinging(
+                            context = context,
+                            alarmId = alarmId,
+                            label = finalLabel,
+                            soundType = finalSound,
+                            vibrate = finalVibrate,
+                            volume = resolvedVolume,
+                            snoozeMins = meta.snoozeMinutes,
+                            kind = AlarmForegroundService.KIND_CUSTOM,
+                            customSoundUri = meta.customSoundUri,
+                            soundId = meta.soundId
+                        )
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
             }
         }
     }
 
-    private fun ensureAlarmChannel(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val ch = NotificationChannel(
-            CHANNEL_ALARMS,
-            "SYSTEM Alarms",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Custom scheduled alarms with snooze and dismiss"
-            enableVibration(true)
-        }
-        mgr.createNotificationChannel(ch)
-    }
-
     companion object {
-        const val CHANNEL_ALARMS = "system_custom_alarms"
+        const val CHANNEL_ALARMS_V2 = "system_custom_alarms_v2"
         const val ACTION_FIRE = "com.example.ALARM_FIRE"
         const val ACTION_SNOOZE = "com.example.ALARM_SNOOZE"
         const val ACTION_DISMISS = "com.example.ALARM_DISMISS"
         const val EXTRA_ALARM_ID = "extra_alarm_id"
         const val EXTRA_ALARM_LABEL = "extra_alarm_label"
+        const val EXTRA_SOUND_TYPE = "extra_alarm_sound_type"
+        const val EXTRA_VIBRATE = "extra_alarm_vibrate"
+        const val EXTRA_REPEAT_CSV = "extra_alarm_repeat_csv"
         const val EXTRA_SNOOZE_MINS = "extra_snooze_mins"
     }
 }

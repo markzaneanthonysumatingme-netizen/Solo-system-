@@ -1,6 +1,9 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -11,15 +14,20 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.Crossfade
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -27,552 +35,741 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.notifications.NotificationHelper
+import com.example.data.model.UserProfileEntity
+import com.example.ui.components.AmbientGlassBackdrop
+import com.example.ui.components.AppToastBanner
 import com.example.ui.components.AvatarPickerDialog
-import com.example.ui.components.AwakeningSplashOverlay
-import com.example.ui.components.LevelUpOverlay
-import com.example.ui.components.QuestToastBanner
-import com.example.ui.components.SystemBackground
-import com.example.ui.components.ThemePickerDialog
-import com.example.ui.components.VictoryOverlay
+import com.example.ui.components.FluidFloatingBottomBar
+import com.example.ui.components.LaunchSplashScreen
+import com.example.ui.components.LocalUse24HourFormat
+import com.example.ui.components.PasscodeLockScreen
+import com.example.ui.components.UserAvatar
+import com.example.ui.components.glassBorderStroke
+import com.example.ui.components.glassFillColor
+import com.example.ui.components.glassSpecularSheen
+import com.example.ui.screens.AccountSecurityScreen
+import com.example.ui.screens.AlarmsScreen
+import com.example.ui.screens.AppearanceSettingsScreen
+import com.example.ui.screens.CalendarScreen
+import com.example.ui.screens.CountdownsScreen
+import com.example.ui.screens.GeneralSettingsScreen
+import com.example.ui.screens.HabitsScreen
 import com.example.ui.screens.HomeScreen
-import com.example.ui.screens.InventoryHubScreen
-import com.example.ui.screens.ProfileHubScreen
-import com.example.ui.screens.QuestsHubScreen
-import com.example.ui.screens.TrainingHubScreen
+import com.example.ui.screens.NotificationCenterScreen
+import com.example.ui.screens.PersonalGoalsScreen
+import com.example.ui.screens.PlannerScreen
+import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.SavingsGoalsScreen
+import com.example.ui.screens.SleepModeOverlay
+import com.example.ui.screens.SleepScreen
+import com.example.ui.screens.SoundSettingsScreen
+import com.example.ui.screens.StatisticsScreen
+import com.example.ui.screens.TasksScreen
+import com.example.ui.screens.TrainingFocusScreen
+import com.example.ui.screens.WalletScreen
+import com.example.ui.theme.AccentPreset
+import com.example.ui.theme.AppColors
+import com.example.ui.theme.AppearanceMode
+import com.example.ui.theme.BackgroundPreset
+import com.example.ui.theme.BuiltInThemePreset
 import com.example.ui.theme.GlassSurfaceStyle
-import com.example.ui.theme.SoloColors
-import com.example.ui.theme.SoloSystemTheme
-import com.example.ui.theme.SoloThemeStyle
+import com.example.ui.theme.LightBackgroundPreset
+import com.example.ui.theme.LocalReducedMotion
+import com.example.ui.theme.SystemTheme
 import com.example.ui.viewmodel.AppTab
-import com.example.ui.viewmodel.MainViewModel
-import com.example.ui.viewmodel.RpgViewModel
-import com.example.util.SoundManager
+import com.example.ui.viewmodel.AppViewModel
+import com.example.ui.viewmodel.SecondaryScreen
+import com.example.util.DateTimeUtils
+import kotlinx.coroutines.delay
+import java.util.Calendar
 
 class MainActivity : ComponentActivity() {
+
+    private val viewModel: AppViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         )
+        handleIncomingIntent(intent)
 
         setContent {
-            SoloSystemApp(
-                onSystemBarDarkModeChange = { isDark ->
-                    val barStyle = if (isDark) {
-                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(
-                            android.graphics.Color.TRANSPARENT,
-                            android.graphics.Color.TRANSPARENT
-                        )
+            val context = LocalContext.current
+            val isInitialized by viewModel.isInitialized.collectAsStateWithLifecycle()
+            val profile by viewModel.profile.collectAsStateWithLifecycle()
+            val customThemes by viewModel.customThemes.collectAsStateWithLifecycle()
+            val glassConfig by viewModel.glassConfig.collectAsStateWithLifecycle()
+            val activeProfile = profile ?: UserProfileEntity()
+
+            // Live minute check for optional scheduled light/dark theme switching
+            var clockMinuteTick by remember { mutableStateOf(Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) to it.get(Calendar.MINUTE) }) }
+            LaunchedEffect(activeProfile.autoSwitchEnabled) {
+                while (activeProfile.autoSwitchEnabled) {
+                    val cal = Calendar.getInstance()
+                    clockMinuteTick = cal.get(Calendar.HOUR_OF_DAY) to cal.get(Calendar.MINUTE)
+                    delay(30_000L)
+                }
+            }
+            val scheduledLightActive = activeProfile.autoSwitchEnabled && DateTimeUtils.isTimeInWindow(
+                nowHour = clockMinuteTick.first,
+                nowMinute = clockMinuteTick.second,
+                startHour = activeProfile.lightStartHour,
+                startMinute = activeProfile.lightStartMinute,
+                endHour = activeProfile.lightEndHour,
+                endMinute = activeProfile.lightEndMinute
+            )
+
+            val activeCustomTokens = remember(activeProfile.activeCustomThemeId, activeProfile.activeThemePreset, customThemes) {
+                when {
+                    activeProfile.activeCustomThemeId > 0L -> customThemes.firstOrNull { it.id == activeProfile.activeCustomThemeId }?.toTokens()
+                    activeProfile.activeThemePreset.isNotBlank() -> BuiltInThemePreset.fromName(activeProfile.activeThemePreset)?.tokens
+                    else -> null
+                }
+            }
+
+            // Runtime notification permission request on Android 13+
+            val notifPermissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { }
+            LaunchedEffect(Unit) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
+                }
+            }
+
+            val clockSettings by viewModel.clockSettings.collectAsStateWithLifecycle()
+            val resolvedUse24Hour = remember(clockSettings.timeFormatMode, context) {
+                com.example.data.repository.ClockPreferencesStore.resolveUse24Hour(context, clockSettings.timeFormatMode)
+            }
+            LaunchedEffect(resolvedUse24Hour) {
+                DateTimeUtils.globalUse24Hour = resolvedUse24Hour
+            }
+
+            SystemTheme(
+                mode = AppearanceMode.fromName(activeProfile.appearanceMode),
+                accentPreset = AccentPreset.fromName(activeProfile.accentPreset),
+                customAccentArgb = activeProfile.customAccentArgb,
+                backgroundPreset = BackgroundPreset.fromName(activeProfile.backgroundPreset),
+                lightBackgroundPreset = LightBackgroundPreset.fromName(activeProfile.lightBackgroundPreset),
+                glassStyle = GlassSurfaceStyle.fromName(activeProfile.glassStyle),
+                glassConfig = glassConfig,
+                scheduledLightActive = scheduledLightActive,
+                customTokens = activeCustomTokens,
+                onEffectiveDarkModeChange = { isDark ->
                     enableEdgeToEdge(
-                        statusBarStyle = barStyle,
-                        navigationBarStyle = barStyle
+                        statusBarStyle = if (isDark) SystemBarStyle.dark(AndroidColor.TRANSPARENT) else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+                        navigationBarStyle = if (isDark) SystemBarStyle.dark(AndroidColor.TRANSPARENT) else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
                     )
                 }
-            )
+            ) {
+                CompositionLocalProvider(LocalUse24HourFormat provides resolvedUse24Hour) {
+                    when {
+                        !isInitialized || profile == null -> LaunchSplashScreen()
+                        activeProfile.passcodeEnabled && activeProfile.isSessionLocked -> {
+                            PasscodeLockScreen(
+                                displayName = activeProfile.name,
+                                onUnlock = { input, cb -> viewModel.unlockSession(input, cb) }
+                            )
+                        }
+                        else -> SystemAppShell(viewModel = viewModel, profile = activeProfile)
+                    }
+                }
+            }
         }
     }
 
-    override fun onPause() {
-        super.onPause()
-        SoundManager.onPause()
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(AppViewModel.EXTRA_OPEN_SLEEP_MODE, false) == true) {
+            val scheduleId = intent.getLongExtra(AppViewModel.EXTRA_SCHEDULE_ID, 0L)
+            viewModel.triggerSleepModeFromNotification(scheduleId)
+        }
     }
 }
 
-private fun tabIcons(tab: AppTab): Pair<ImageVector, ImageVector> = when (tab) {
+private fun tabIconsFor(tab: AppTab): Pair<ImageVector, ImageVector> = when (tab) {
     AppTab.HOME -> Icons.Rounded.Home to Icons.Outlined.Home
-    AppTab.QUESTS -> Icons.Rounded.CheckCircle to Icons.Outlined.CheckCircle
-    AppTab.TRAINING -> Icons.Rounded.FitnessCenter to Icons.Outlined.FitnessCenter
-    AppTab.INVENTORY -> Icons.Rounded.Inventory2 to Icons.Outlined.Inventory2
+    AppTab.HABITS -> Icons.Rounded.Repeat to Icons.Outlined.Repeat
+    AppTab.TASKS -> Icons.Rounded.CheckCircle to Icons.Outlined.CheckCircle
+    AppTab.CALENDAR -> Icons.Rounded.CalendarMonth to Icons.Outlined.CalendarMonth
     AppTab.PROFILE -> Icons.Rounded.Person to Icons.Outlined.Person
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SoloSystemApp(
-    onSystemBarDarkModeChange: (Boolean) -> Unit
+private fun SystemAppShell(
+    viewModel: AppViewModel,
+    profile: UserProfileEntity
 ) {
-    val context = LocalContext.current
-    val mainVm: MainViewModel = viewModel()
-    val rpgVm: RpgViewModel = viewModel()
+    val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    val secondaryScreen by viewModel.secondaryScreen.collectAsStateWithLifecycle()
+    val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
+    val customThemes by viewModel.customThemes.collectAsStateWithLifecycle()
+    val habits by viewModel.habits.collectAsStateWithLifecycle()
+    val habitLogs by viewModel.habitLogs.collectAsStateWithLifecycle()
+    val tasks by viewModel.tasks.collectAsStateWithLifecycle()
+    val plannerEvents by viewModel.plannerEvents.collectAsStateWithLifecycle()
+    val focusSessions by viewModel.focusSessions.collectAsStateWithLifecycle()
+    val trainingRoutines by viewModel.trainingRoutines.collectAsStateWithLifecycle()
+    val trainingLogs by viewModel.trainingLogs.collectAsStateWithLifecycle()
+    val customExercises by viewModel.customExercises.collectAsStateWithLifecycle()
+    val favoriteExerciseIds by viewModel.favoriteExerciseIds.collectAsStateWithLifecycle()
+    val favoriteRoutineIds by viewModel.favoriteRoutineIds.collectAsStateWithLifecycle()
+    val workoutSchedules by viewModel.workoutSchedules.collectAsStateWithLifecycle()
+    val activeWorkoutSession by viewModel.activeWorkoutSession.collectAsStateWithLifecycle()
+    val workoutSessionRecords by viewModel.workoutSessionRecords.collectAsStateWithLifecycle()
+    val alarms by viewModel.alarms.collectAsStateWithLifecycle()
+    val alarmMeta by viewModel.alarmMeta.collectAsStateWithLifecycle()
+    val clockSettings by viewModel.clockSettings.collectAsStateWithLifecycle()
+    val soundPreferences by viewModel.soundPreferences.collectAsStateWithLifecycle()
+    val previewingSoundId by viewModel.previewingSoundId.collectAsStateWithLifecycle()
+    val soundImportError by viewModel.soundImportError.collectAsStateWithLifecycle()
+    val notifications by viewModel.notifications.collectAsStateWithLifecycle()
+    val sleepSchedules by viewModel.sleepSchedules.collectAsStateWithLifecycle()
+    val sleepRecords by viewModel.sleepRecords.collectAsStateWithLifecycle()
+    val activeSleep by viewModel.activeSleepRecord.collectAsStateWithLifecycle()
+    val countdowns by viewModel.countdowns.collectAsStateWithLifecycle()
+    val personalGoals by viewModel.personalGoals.collectAsStateWithLifecycle()
+    val goalMilestones by viewModel.goalMilestones.collectAsStateWithLifecycle()
+    val savingsGoals by viewModel.savingsGoals.collectAsStateWithLifecycle()
+    val savingsContributions by viewModel.savingsContributions.collectAsStateWithLifecycle()
+    val wallets by viewModel.wallets.collectAsStateWithLifecycle()
+    val walletTransactions by viewModel.walletTransactions.collectAsStateWithLifecycle()
+    val walletCategories by viewModel.walletCategories.collectAsStateWithLifecycle()
+    val exchangeRates by viewModel.exchangeRates.collectAsStateWithLifecycle()
+    val timerState by viewModel.timerState.collectAsStateWithLifecycle()
 
-    val player by mainVm.player.collectAsStateWithLifecycle()
-    val quests by mainVm.quests.collectAsStateWithLifecycle()
-    val sessions by mainVm.focusSessions.collectAsStateWithLifecycle()
-    val expHistory by mainVm.expHistory.collectAsStateWithLifecycle()
-    val achievements by mainVm.achievements.collectAsStateWithLifecycle()
-    val rewards by mainVm.rewards.collectAsStateWithLifecycle()
-    val selectedTab by mainVm.selectedTab.collectAsStateWithLifecycle()
-    val timerState by mainVm.timerState.collectAsStateWithLifecycle()
-    val levelUpEvent by mainVm.levelUpEvent.collectAsStateWithLifecycle()
-    val toastMessage by mainVm.toastMessage.collectAsStateWithLifecycle()
-
-    val habits by rpgVm.habits.collectAsStateWithLifecycle()
-    val habitLogs by rpgVm.habitLogs.collectAsStateWithLifecycle()
-    val tasks by rpgVm.tasks.collectAsStateWithLifecycle()
-    val routines by rpgVm.trainingRoutines.collectAsStateWithLifecycle()
-    val trainingLogs by rpgVm.trainingLogs.collectAsStateWithLifecycle()
-    val skills by rpgVm.skills.collectAsStateWithLifecycle()
-    val dungeons by rpgVm.dungeons.collectAsStateWithLifecycle()
-    val bosses by rpgVm.bosses.collectAsStateWithLifecycle()
-    val inventory by rpgVm.inventory.collectAsStateWithLifecycle()
-    val shadows by rpgVm.shadows.collectAsStateWithLifecycle()
-    val alarms by rpgVm.alarms.collectAsStateWithLifecycle()
-    val notifications by rpgVm.notifications.collectAsStateWithLifecycle()
-    val victoryEvent by rpgVm.victoryEvent.collectAsStateWithLifecycle()
-
-    val themeStyle = SoloThemeStyle.fromName(player?.themeStyle ?: SoloThemeStyle.MIDNIGHT_GLASS.name)
-    val glassStyle = GlassSurfaceStyle.fromName(player?.glassStyle ?: GlassSurfaceStyle.FROSTED.name)
-    val equippedAuraId = remember(rewards) {
-        rewards.firstOrNull { it.rewardType == "AURA" && it.isEquipped }?.id
-    }
-
-    LaunchedEffect(themeStyle.isDark) {
-        onSystemBarDarkModeChange(themeStyle.isDark)
-    }
-
-    var hasNotifPermission by remember {
-        mutableStateOf(NotificationHelper.hasNotificationPermission(context))
-    }
     var showAvatarPicker by remember { mutableStateOf(false) }
-    var showThemePicker by remember { mutableStateOf(false) }
-    var hasDismissedWelcome by rememberSaveable { mutableStateOf(false) }
-    var questsSubTab by remember { mutableIntStateOf(0) }
-    var triggerCreateHabit by remember { mutableStateOf(false) }
-    var triggerCreateTask by remember { mutableStateOf(false) }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted -> hasNotifPermission = granted }
+    val avatarPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri -> uri?.let { viewModel.saveCustomAvatar(it) } }
 
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            mainVm.saveCustomAvatar(uri)
-            showAvatarPicker = false
-        }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> uri?.let { viewModel.exportBackup(it) } }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.importBackup(it) } }
+
+    val reducedMotion = LocalReducedMotion.current
+
+    val glassConfig by viewModel.glassConfig.collectAsStateWithLifecycle()
+
+    // Back handler when on a secondary screen
+    BackHandler(enabled = secondaryScreen != null) {
+        viewModel.closeSecondary()
     }
 
-    val exportBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri != null) rpgVm.exportBackup(uri, mainVm::showToast)
-    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Real-time ambient gradient lighting backdrop visible through all frosted-glass panels
+        AmbientGlassBackdrop()
 
-    val importBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) rpgVm.importBackup(uri, mainVm::showToast)
-    }
-
-    BackHandler(enabled = selectedTab != AppTab.HOME) {
-        mainVm.selectTab(AppTab.HOME)
-    }
-
-    SoloSystemTheme(themeStyle = themeStyle, glassStyle = glassStyle) {
-        val palette = SoloColors
-        val currentPlayer = player
-
-        if (currentPlayer == null) {
-            SystemBackground {
-                CircularProgressIndicator(
-                    color = palette.primary,
-                    modifier = Modifier.align(Alignment.Center)
-                )
-            }
-            return@SoloSystemTheme
-        }
-
-        if (!currentPlayer.hasSeenAwakening || !hasDismissedWelcome) {
-            val dailyQuests = quests.filter {
-                it.categoryEnum == com.example.data.model.QuestCategory.DAILY && !it.isRecoveryQuest
-            }
-            val dailiesRemaining = dailyQuests.count { !it.isCompleted }
-            val recoveryRemaining = quests.count { it.isRecoveryQuest && !it.isCompleted }
-            AwakeningSplashOverlay(
-                player = currentPlayer,
-                equippedAuraId = equippedAuraId,
-                dailiesRemaining = dailiesRemaining,
-                dailiesTotal = dailyQuests.size,
-                recoveryRemaining = recoveryRemaining,
-                isFirstTime = !currentPlayer.hasSeenAwakening,
-                onEnterSystem = {
-                    val firstTime = !currentPlayer.hasSeenAwakening
-                    hasDismissedWelcome = true
-                    if (firstTime) {
-                        mainVm.markAwakeningSeen()
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission) {
-                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                    }
-                }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+        ) {
+        if (activeSleep != null && secondaryScreen != SecondaryScreen.SLEEP) {
+            SleepModeOverlay(
+                activeRecord = activeSleep!!,
+                onWakeUp = { viewModel.completeSleepMode() },
+                onExitWithoutLogging = { viewModel.cancelSleepMode() }
             )
-            return@SoloSystemTheme
-        }
+        } else {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val useRail = maxWidth >= 840.dp
+                val tabs = remember { AppTab.entries }
 
-        LaunchedEffect(selectedTab) {
-            hasNotifPermission = NotificationHelper.hasNotificationPermission(context)
-        }
-
-        val imeVisible = WindowInsets.isImeVisible
-        val gearBonuses = remember(
-            currentPlayer.equippedWeaponId,
-            currentPlayer.equippedArmorId,
-            currentPlayer.equippedAccessoryId
-        ) { rpgVm.repo.calculateEquipmentBonuses(currentPlayer) }
-
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useRail = maxWidth >= 600.dp
-
-            SystemBackground(penaltyTint = currentPlayer.penaltyActive) {
-                Scaffold(
-                    containerColor = Color.Transparent,
-                    contentWindowInsets = WindowInsets.safeDrawing,
-                    bottomBar = {
-                        if (!useRail && !imeVisible) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .windowInsetsPadding(WindowInsets.navigationBars)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Surface(
-                                    color = palette.dockBg,
-                                    shape = RoundedCornerShape(20.dp),
-                                    border = BorderStroke(1.dp, palette.borderSubtle),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.SpaceEvenly,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        AppTab.entries.forEach { tab ->
-                                            val (activeIcon, inactiveIcon) = tabIcons(tab)
-                                            val selected = selectedTab == tab
-                                            Surface(
-                                                onClick = { mainVm.selectTab(tab) },
-                                                color = if (selected) palette.primarySoft else Color.Transparent,
-                                                shape = RoundedCornerShape(14.dp),
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(54.dp)
-                                                    .testTag("nav_${tab.name.lowercase()}")
-                                            ) {
-                                                Column(
-                                                    verticalArrangement = Arrangement.Center,
-                                                    horizontalAlignment = Alignment.CenterHorizontally
-                                                ) {
-                                                    Icon(
-                                                        imageVector = if (selected) activeIcon else inactiveIcon,
-                                                        contentDescription = tab.label,
-                                                        tint = if (selected) palette.primary else palette.textMuted,
-                                                        modifier = Modifier.size(20.dp)
-                                                    )
-                                                    Spacer(Modifier.height(2.dp))
-                                                    Text(
-                                                        text = tab.label,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = if (selected) palette.primary else palette.textMuted,
-                                                        maxLines = 1
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                if (secondaryScreen != null) {
+                    AnimatedContent(
+                        targetState = secondaryScreen!!,
+                        transitionSpec = {
+                            if (reducedMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            else (fadeIn(tween(200)) + slideInHorizontally(tween(220)) { it / 8 }) togetherWith
+                                (fadeOut(tween(150)) + slideOutHorizontally(tween(180)) { -it / 12 })
+                        },
+                        label = "secondary_screen"
+                    ) { screen ->
+                        when (screen) {
+                            SecondaryScreen.PLANNER -> PlannerScreen(
+                                events = plannerEvents,
+                                onSaveEvent = viewModel::savePlannerEvent,
+                                onToggleDone = viewModel::togglePlannerEventDone,
+                                onMoveToDay = viewModel::movePlannerEventToDay,
+                                onDeleteEvent = viewModel::deletePlannerEvent,
+                                onBack = viewModel::closeSecondary
+                            )
+                            SecondaryScreen.COUNTDOWNS -> CountdownsScreen(
+                                countdowns = countdowns,
+                                onSave = viewModel::saveCountdown,
+                                onPin = viewModel::pinCountdown,
+                                onArchive = viewModel::archiveCountdown,
+                                onDelete = viewModel::deleteCountdown,
+                                onBack = viewModel::closeSecondary
+                            )
+                            SecondaryScreen.GOALS -> PersonalGoalsScreen(
+                                goals = personalGoals,
+                                milestones = goalMilestones,
+                                onSaveGoal = viewModel::savePersonalGoal,
+                                onDeleteGoal = viewModel::deletePersonalGoal,
+                                onAddMilestone = viewModel::addGoalMilestone,
+                                onToggleMilestone = viewModel::toggleMilestone,
+                                onDeleteMilestone = viewModel::deleteMilestone,
+                                onBack = viewModel::closeSecondary
+                            )
+                            SecondaryScreen.SAVINGS -> SavingsGoalsScreen(
+                                savingsGoals = savingsGoals,
+                                contributions = savingsContributions,
+                                wallets = wallets,
+                                defaultCurrencyCode = profile.preferredCurrencyCode,
+                                onSaveGoal = viewModel::saveSavingsGoal,
+                                onDeleteGoal = viewModel::deleteSavingsGoal,
+                                onRecordEntry = viewModel::recordSavingsEntry,
+                                onDeleteEntry = viewModel::deleteSavingsEntry,
+                                onBack = viewModel::closeSecondary
+                            )
+                            SecondaryScreen.WALLET -> WalletScreen(
+                                wallets = wallets,
+                                transactions = walletTransactions,
+                                categories = walletCategories,
+                                exchangeRates = exchangeRates,
+                                defaultCurrencyCode = profile.preferredCurrencyCode,
+                                onSaveWallet = viewModel::saveWallet,
+                                onArchiveWallet = viewModel::archiveWallet,
+                                onDeleteWallet = viewModel::deleteWallet,
+                                onAddCategory = viewModel::addWalletCategory,
+                                onSaveTransaction = viewModel::recordWalletTransaction,
+                                onDeleteTransaction = viewModel::deleteWalletTransaction,
+                                onRecordTransfer = viewModel::recordWalletTransfer,
+                                onSaveManualRate = viewModel::saveManualExchangeRate,
+                                onBack = viewModel::closeSecondary
+                            )
+                            SecondaryScreen.SLEEP -> SleepScreen(
+                                schedules = sleepSchedules,
+                                records = sleepRecords,
+                                activeSleep = activeSleep,
+                                onSaveSchedule = viewModel::saveSleepSchedule,
+                                onToggleSchedule = viewModel::toggleSleepSchedule,
+                                onDeleteSchedule = viewModel::deleteSleepSchedule,
+                                onStartSleepMode = viewModel::startSleepMode,
+                                onCompleteSleepMode = viewModel::completeSleepMode,
+                                onCancelSleepMode = viewModel::cancelSleepMode,
+                                onSaveManualLog = viewModel::saveManualSleepRecord,
+                                onDeleteRecord = viewModel::deleteSleepRecord,
+                                onBack = viewModel::closeSecondary
+                            )
+                            SecondaryScreen.TRAINING -> TrainingFocusScreen(
+                                timerState = timerState,
+                                focusSessions = focusSessions,
+                                routines = trainingRoutines,
+                                trainingLogs = trainingLogs,
+                                customExercises = customExercises,
+                                favoriteExerciseIds = favoriteExerciseIds,
+                                favoriteRoutineIds = favoriteRoutineIds,
+                                schedules = workoutSchedules,
+                                recoverableSession = activeWorkoutSession,
+                                sessionRecords = workoutSessionRecords,
+                                onSetFocusMinutes = viewModel::setFocusMinutes,
+                                onSetFocusLabel = viewModel::setFocusLabel,
+                                onToggleTimer = viewModel::toggleFocusTimer,
+                                onResetTimer = viewModel::resetFocusTimer,
+                                onFinishFocusEarly = viewModel::finishFocusEarly,
+                                onSaveRoutine = viewModel::saveTrainingRoutine,
+                                onDuplicateRoutine = viewModel::duplicateTrainingRoutine,
+                                onDeleteRoutine = viewModel::deleteTrainingRoutine,
+                                onToggleFavoriteRoutine = viewModel::toggleFavoriteRoutine,
+                                onSaveCustomExercise = viewModel::saveCustomExercise,
+                                onDeleteCustomExercise = viewModel::deleteCustomExercise,
+                                onToggleFavoriteExercise = viewModel::toggleFavoriteExercise,
+                                onSaveSchedule = viewModel::saveWorkoutSchedule,
+                                onDeleteSchedule = viewModel::deleteWorkoutSchedule,
+                                onAutoSaveSession = viewModel::autoSaveWorkoutSession,
+                                onDiscardActiveSession = viewModel::discardActiveWorkoutSession,
+                                onCompleteWorkoutSession = viewModel::completeActiveWorkout,
+                                focusReminderEnabled = profile.notifFocusEnabled,
+                                focusReminderHour = clockSettings.focusReminderHour,
+                                focusReminderMinute = clockSettings.focusReminderMinute,
+                                onUpdateFocusReminder = { enabled, hour, minute ->
+                                    viewModel.updateNotificationPrefs(
+                                        daily = profile.notifDailyEnabled,
+                                        focus = enabled,
+                                        deadline = profile.notifDeadlineEnabled,
+                                        reset = profile.notifResetEnabled,
+                                        streak = profile.notifStreakEnabled,
+                                        hour = profile.reminderHour,
+                                        minute = profile.reminderMinute
+                                    )
+                                    viewModel.updateFocusReminderTime(hour, minute)
+                                },
+                                onLogWorkout = viewModel::logTrainingSession,
+                                onBack = viewModel::closeSecondary
+                            )
+                            SecondaryScreen.ALARMS -> AlarmsScreen(
+                                alarms = alarms,
+                                alarmMeta = alarmMeta,
+                                soundPrefs = soundPreferences,
+                                previewingSoundId = previewingSoundId,
+                                onSaveAlarm = viewModel::saveAlarm,
+                                onToggleAlarm = viewModel::toggleAlarm,
+                                onDeleteAlarm = viewModel::deleteAlarm,
+                                onPreviewAlarm = viewModel::testAlarm,
+                                onPreviewSound = { id, vol -> viewModel.previewSoundById(id, vol) },
+                                onStopPreview = viewModel::stopSoundPreview,
+                                onBack = viewModel::closeSecondary
+                            )
+                            SecondaryScreen.STATISTICS -> StatisticsScreen(
+                                habits = habits,
+                                habitLogs = habitLogs,
+                                tasks = tasks,
+                                focusSessions = focusSessions,
+                                onBack = viewModel::closeSecondary
+                            )
+                            SecondaryScreen.APPEARANCE -> AppearanceSettingsScreen(
+                                profile = profile,
+                                customThemes = customThemes,
+                                glassConfig = glassConfig,
+                                timeFormatMode = clockSettings.timeFormatMode,
+                                onSetTimeFormatMode = viewModel::updateTimeFormatMode,
+                                onSetMode = viewModel::setAppearanceMode,
+                                onSetDarkBg = viewModel::updateDarkBackground,
+                                onSetLightBg = viewModel::updateLightBackground,
+                                onSetAccent = viewModel::updateAccent,
+                                onSetGlassStyle = viewModel::updateGlassStyle,
+                                onSetGlassOpacity = viewModel::updateGlassOpacity,
+                                onSetGlassBlur = viewModel::updateGlassBlurIntensity,
+                                onSetCardBorderStyle = viewModel::updateGlassBorderStyle,
+                                onSetAmbientLighting = viewModel::updateAmbientLighting,
+                                onUpdateSchedule = viewModel::updateScheduleSwitch,
+                                onApplyBuiltInPreset = viewModel::applyBuiltInPreset,
+                                onSaveCustomTheme = viewModel::saveAndApplyCustomTheme,
+                                onApplyCustomTheme = viewModel::applyCustomTheme,
+                                onDeleteCustomTheme = viewModel::deleteCustomTheme,
+                                onResetAppearance = viewModel::resetAppearance,
+                                onBack = viewModel::closeSecondary
+                            )
+                            SecondaryScreen.AUDIO -> SoundSettingsScreen(
+                                profile = profile,
+                                soundPrefs = soundPreferences,
+                                previewingSoundId = previewingSoundId,
+                                importError = soundImportError,
+                                alarms = alarms,
+                                alarmMeta = alarmMeta,
+                                onSetMasterUiEnabled = viewModel::setMasterUiSoundsEnabled,
+                                onSetUiVolume = viewModel::setUiSoundVolume,
+                                onSetPreviewVolume = viewModel::setPreviewVolume,
+                                onSetAlarmVolume = viewModel::setGlobalAlarmVolume,
+                                onSetDefaultAlarmSound = viewModel::setDefaultAlarmSound,
+                                onSetDefaultAlarmVibration = viewModel::setDefaultAlarmVibration,
+                                onSetSingleUiSoundMode = viewModel::setSingleUiSoundMode,
+                                onSetSingleUiSound = viewModel::setSingleUiSound,
+                                onSetInteractionEnabled = viewModel::setInteractionSoundEnabled,
+                                onSetInteractionSound = viewModel::setInteractionSoundSelection,
+                                onSetInteractionVolume = viewModel::setInteractionVolume,
+                                onResetInteraction = viewModel::resetInteractionSound,
+                                onRestoreDefaults = viewModel::restoreAllSoundDefaults,
+                                onUpdateAmbientAudio = viewModel::updateAudio,
+                                onPreviewSound = { id, vol -> viewModel.previewSoundById(id, vol) },
+                                onStopPreview = viewModel::stopSoundPreview,
+                                onImportSound = viewModel::importCustomSound,
+                                onRemoveImportedSound = viewModel::removeImportedSound,
+                                onClearImportError = viewModel::clearSoundImportError,
+                                onUpdateAlarmSound = viewModel::updateAlarmSoundChoice,
+                                onBack = viewModel::closeSecondary
+                            )
+                            SecondaryScreen.NOTIFICATIONS -> NotificationCenterScreen(
+                                profile = profile,
+                                notifications = notifications,
+                                clockSettings = clockSettings,
+                                onUpdatePrefs = viewModel::updateNotificationPrefs,
+                                onUpdateQuietHours = viewModel::updateQuietHours,
+                                onUpdateFocusReminderTime = viewModel::updateFocusReminderTime,
+                                onMarkAllRead = viewModel::markAllNotificationsRead,
+                                onClearAll = viewModel::clearNotifications,
+                                onBack = viewModel::closeSecondary
+                            )
+                            SecondaryScreen.ACCOUNT_SECURITY -> AccountSecurityScreen(
+                                profile = profile,
+                                onSetPasscode = viewModel::setOrChangePasscode,
+                                onDisablePasscode = viewModel::disablePasscode,
+                                onLockNow = viewModel::lockSession,
+                                onBack = viewModel::closeSecondary
+                            )
+                            SecondaryScreen.GENERAL_SETTINGS -> GeneralSettingsScreen(
+                                profile = profile,
+                                onSetCurrency = viewModel::updatePreferredCurrency,
+                                onUpdateDashboard = viewModel::updateDashboardVisibility,
+                                onResetAllData = viewModel::resetAllData,
+                                onBack = viewModel::closeSecondary
+                            )
                         }
                     }
-                ) { innerPadding ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                    ) {
+                } else {
+                    val bottomPad = if (useRail) 24.dp else 92.dp
+                    Row(modifier = Modifier.fillMaxSize()) {
                         if (useRail) {
-                            NavigationRail(
-                                containerColor = palette.dockBg,
-                                modifier = Modifier.fillMaxHeight()
-                            ) {
-                                AppTab.entries.forEach { tab ->
-                                    val (activeIcon, inactiveIcon) = tabIcons(tab)
-                                    val selected = selectedTab == tab
-                                    NavigationRailItem(
-                                        selected = selected,
-                                        onClick = { mainVm.selectTab(tab) },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (selected) activeIcon else inactiveIcon,
-                                                contentDescription = tab.label
-                                            )
-                                        },
-                                        label = {
-                                            Text(text = tab.label, style = MaterialTheme.typography.labelSmall)
-                                        },
-                                        colors = NavigationRailItemDefaults.colors(
-                                            selectedIconColor = palette.primary,
-                                            selectedTextColor = palette.primary,
-                                            unselectedIconColor = palette.textMuted,
-                                            unselectedTextColor = palette.textMuted,
-                                            indicatorColor = palette.primarySoft
-                                        )
+                            FloatingPastelSidebar(
+                                profile = profile,
+                                tabs = tabs,
+                                selectedTab = selectedTab,
+                                onSelectTab = viewModel::selectTab
+                            )
+                        }
+                        Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                            AnimatedContent(
+                                targetState = selectedTab,
+                                transitionSpec = {
+                                    if (reducedMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                    else fadeIn(tween(180)) togetherWith fadeOut(tween(130))
+                                },
+                                label = "main_tab"
+                            ) { tab ->
+                                when (tab) {
+                                    AppTab.HOME -> HomeScreen(
+                                        profile = profile,
+                                        habits = habits,
+                                        habitLogs = habitLogs,
+                                        tasks = tasks,
+                                        plannerEvents = plannerEvents,
+                                        countdowns = countdowns,
+                                        personalGoals = personalGoals,
+                                        goalMilestones = goalMilestones,
+                                        savingsGoals = savingsGoals,
+                                        sleepRecords = sleepRecords,
+                                        activeSleep = activeSleep,
+                                        focusSessions = focusSessions,
+                                        unreadNotifications = notifications.count { !it.isRead },
+                                        onToggleHabit = { viewModel.toggleHabitToday(it) },
+                                        onToggleTask = viewModel::toggleTaskComplete,
+                                        onNavigateTab = viewModel::selectTab,
+                                        onOpenSecondary = viewModel::openSecondary,
+                                        contentPadding = PaddingValues(bottom = bottomPad)
+                                    )
+                                    AppTab.HABITS -> HabitsScreen(
+                                        habits = habits,
+                                        habitLogs = habitLogs,
+                                        onToggleHabit = viewModel::toggleHabitToday,
+                                        onIncrementHabit = viewModel::incrementHabitProgress,
+                                        onTogglePause = viewModel::toggleHabitPause,
+                                        onSaveHabit = viewModel::saveHabit,
+                                        onDeleteHabit = viewModel::deleteHabit,
+                                        contentPadding = PaddingValues(bottom = bottomPad)
+                                    )
+                                    AppTab.TASKS -> TasksScreen(
+                                        tasks = tasks,
+                                        onToggleTask = viewModel::toggleTaskComplete,
+                                        onSaveTask = viewModel::saveTask,
+                                        onArchiveTask = viewModel::archiveTask,
+                                        onDeleteTask = viewModel::deleteTask,
+                                        contentPadding = PaddingValues(bottom = bottomPad)
+                                    )
+                                    AppTab.CALENDAR -> CalendarScreen(
+                                        events = plannerEvents,
+                                        tasks = tasks,
+                                        habits = habits,
+                                        onSaveEvent = viewModel::savePlannerEvent,
+                                        onToggleEventDone = viewModel::togglePlannerEventDone,
+                                        onDeleteEvent = viewModel::deletePlannerEvent,
+                                        onOpenPlanner = { viewModel.openSecondary(SecondaryScreen.PLANNER) },
+                                        contentPadding = PaddingValues(bottom = bottomPad)
+                                    )
+                                    AppTab.PROFILE -> ProfileScreen(
+                                        profile = profile,
+                                        unreadNotifications = notifications.count { !it.isRead },
+                                        onEditProfile = viewModel::updateProfileInfo,
+                                        onChangeAvatar = { showAvatarPicker = true },
+                                        onOpenSecondary = viewModel::openSecondary,
+                                        onExportBackup = { exportLauncher.launch("the_system_4_backup.json") },
+                                        onImportBackup = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                                        contentPadding = PaddingValues(bottom = bottomPad)
                                     )
                                 }
                             }
-                        }
 
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .background(Color.Transparent),
-                            contentAlignment = Alignment.TopCenter
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .widthIn(max = 760.dp)
-                                    .fillMaxSize()
-                            ) {
-                                Crossfade(
-                                    targetState = selectedTab,
-                                    animationSpec = tween(durationMillis = 160),
-                                    label = "tab_crossfade"
-                                ) { tab ->
-                                    when (tab) {
-                                        AppTab.HOME -> HomeScreen(
-                                            player = currentPlayer,
-                                            habits = habits,
-                                            quests = quests,
-                                            trainingLogs = trainingLogs,
-                                            achievements = achievements,
-                                            equippedAuraId = equippedAuraId,
-                                            onQuickCreateHabit = {
-                                                questsSubTab = 1
-                                                triggerCreateHabit = true
-                                                mainVm.selectTab(AppTab.QUESTS)
-                                            },
-                                            onQuickCreateTask = {
-                                                questsSubTab = 2
-                                                triggerCreateTask = true
-                                                mainVm.selectTab(AppTab.QUESTS)
-                                            },
-                                            onQuickCreateQuest = {
-                                                questsSubTab = 0
-                                                mainVm.selectTab(AppTab.QUESTS)
-                                            },
-                                            onQuickStartTraining = { mainVm.selectTab(AppTab.TRAINING) },
-                                            onCompleteHabit = { rpgVm.completeHabit(it, mainVm::showToast) },
-                                            onCompleteQuest = mainVm::completeQuest,
-                                            onOpenQuestsTab = {
-                                                questsSubTab = 0
-                                                mainVm.selectTab(AppTab.QUESTS)
-                                            },
-                                            onOpenProfileTab = { mainVm.selectTab(AppTab.PROFILE) },
-                                            onOpenAvatarPicker = { showAvatarPicker = true }
-                                        )
-                                        AppTab.QUESTS -> QuestsHubScreen(
-                                            player = currentPlayer,
-                                            quests = quests,
-                                            habits = habits,
-                                            habitLogs = habitLogs,
-                                            tasks = tasks,
-                                            initialSubTab = questsSubTab,
-                                            triggerCreateHabit = triggerCreateHabit,
-                                            triggerCreateTask = triggerCreateTask,
-                                            onConsumeQuickTriggers = {
-                                                triggerCreateHabit = false
-                                                triggerCreateTask = false
-                                            },
-                                            onCompleteQuest = mainVm::completeQuest,
-                                            onIncrementQuest = mainVm::incrementQuest,
-                                            onDeleteQuest = mainVm::deleteQuest,
-                                            onCreateQuest = mainVm::createQuest,
-                                            onEditQuest = mainVm::editQuest,
-                                            onAddTemplate = mainVm::addQuestFromTemplate,
-                                            onTriggerPenaltyRecovery = mainVm::enterPenaltyRecoveryDemo,
-                                            onSaveHabit = { rpgVm.saveHabit(it, mainVm::showToast) },
-                                            onCompleteHabit = { rpgVm.completeHabit(it, mainVm::showToast) },
-                                            onToggleHabitPause = rpgVm::toggleHabitPause,
-                                            onDeleteHabit = { rpgVm.deleteHabit(it, mainVm::showToast) },
-                                            onSaveTask = { rpgVm.saveTask(it, mainVm::showToast) },
-                                            onCompleteTask = { rpgVm.completeTask(it, mainVm::showToast) },
-                                            onArchiveTask = rpgVm::archiveTask,
-                                            onDeleteTask = { rpgVm.deleteTask(it, mainVm::showToast) }
-                                        )
-                                        AppTab.TRAINING -> TrainingHubScreen(
-                                            player = currentPlayer,
-                                            routines = routines,
-                                            trainingLogs = trainingLogs,
-                                            dungeons = dungeons,
-                                            bosses = bosses,
-                                            timerState = timerState,
-                                            focusSessions = sessions,
-                                            onSaveRoutine = { rpgVm.saveRoutine(it, mainVm::showToast) },
-                                            onDeleteRoutine = { rpgVm.deleteRoutine(it, mainVm::showToast) },
-                                            onLogTrainingSession = { r, mins -> rpgVm.logTrainingSession(r, mins, mainVm::showToast) },
-                                            onSelectMode = mainVm::selectFocusMode,
-                                            onCustomMinutesChange = mainVm::setCustomMinutes,
-                                            onLabelChange = mainVm::setFocusLabel,
-                                            onSelectAttribute = mainVm::setFocusAttribute,
-                                            onToggleTimer = mainVm::toggleTimer,
-                                            onResetTimer = mainVm::resetTimer,
-                                            onStartBreak = mainVm::startBreakTimer,
-                                            onFinishEarly = mainVm::finishSessionEarly
-                                        )
-                                        AppTab.INVENTORY -> InventoryHubScreen(
-                                            player = currentPlayer,
-                                            inventory = inventory,
-                                            shadows = shadows,
-                                            onEquipItem = { rpgVm.equipItem(it, mainVm::showToast) },
-                                            onUseConsumable = { rpgVm.useConsumable(it, mainVm::showToast) },
-                                            onBuyItem = { rpgVm.buyShopItem(it, mainVm::showToast) },
-                                            onCraftRecipe = { rpgVm.craftRecipe(it, mainVm::showToast) }
-                                        )
-                                        AppTab.PROFILE -> ProfileHubScreen(
-                                            player = currentPlayer,
-                                            quests = quests,
-                                            focusSessions = sessions,
-                                            expHistory = expHistory,
-                                            achievements = achievements,
-                                            rewards = rewards,
-                                            dungeons = dungeons,
-                                            skills = skills,
-                                            alarms = alarms,
-                                            notifications = notifications,
-                                            gearBonuses = gearBonuses,
-                                            hasNotifPermission = hasNotifPermission,
-                                            selectedTheme = themeStyle,
-                                            selectedGlass = glassStyle,
-                                            equippedAuraId = equippedAuraId,
-                                            onAllocateStat = mainVm::allocateStatPoint,
-                                            onUpgradeSkill = { rpgVm.upgradeSkill(it, mainVm::showToast) },
-                                            onSaveAlarm = { rpgVm.saveAlarm(it, mainVm::showToast) },
-                                            onToggleAlarm = rpgVm::toggleAlarm,
-                                            onDeleteAlarm = { rpgVm.deleteAlarm(it, mainVm::showToast) },
-                                            onSaveAudio = rpgVm::updateAudio,
-                                            onMarkAllNotificationsRead = rpgVm::markAllNotificationsRead,
-                                            onClearNotifications = rpgVm::clearNotifications,
-                                            onExportBackup = { exportBackupLauncher.launch("system_backup.json") },
-                                            onImportBackup = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
-                                            onSelectTheme = mainVm::updateThemeStyle,
-                                            onSelectGlassStyle = mainVm::updateGlassStyle,
-                                            onRequestNotifPermission = {
-                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                                }
-                                            },
-                                            onOpenAvatarPicker = { showAvatarPicker = true },
-                                            onUpdatePlayerName = mainVm::updatePlayerName,
-                                            onUpdateDailyTarget = mainVm::updateDailyFocusTarget,
-                                            onEquipReward = mainVm::equipReward,
-                                            onSaveNotifPrefs = mainVm::updateNotificationPrefs,
-                                            onSendTestNotif = mainVm::sendTestNotification,
-                                            onTriggerDailyReset = mainVm::triggerDailyResetDemo,
-                                            onTriggerPenaltyDemo = mainVm::enterPenaltyRecoveryDemo,
-                                            onResetAllProgress = mainVm::resetAllProgress
-                                        )
-                                    }
-                                }
+                            if (!useRail) {
+                                FluidFloatingBottomBar(
+                                    tabs = tabs,
+                                    selectedTab = selectedTab,
+                                    tabIcons = ::tabIconsFor,
+                                    onSelectTab = viewModel::selectTab,
+                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                )
                             }
                         }
                     }
                 }
+            }
+        }
 
-                QuestToastBanner(
-                    message = toastMessage,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
-                )
+        AppToastBanner(
+            message = toastMessage,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
+        }
+    }
 
-                levelUpEvent?.let { evt ->
-                    LevelUpOverlay(event = evt, onDismiss = mainVm::dismissLevelUp)
-                }
+    if (showAvatarPicker) {
+        AvatarPickerDialog(
+            profile = profile,
+            onDismiss = { showAvatarPicker = false },
+            onPickFromGallery = {
+                showAvatarPicker = false
+                avatarPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onSelectPreset = { viewModel.selectAvatarPreset(it) },
+            onRemoveCustomPhoto = { viewModel.resetAvatar() }
+        )
+    }
+}
 
-                victoryEvent?.let { v ->
-                    VictoryOverlay(event = v, onDismiss = rpgVm::dismissVictory)
-                }
-
-                if (showAvatarPicker) {
-                    AvatarPickerDialog(
-                        player = currentPlayer,
-                        equippedAuraId = equippedAuraId,
-                        onDismiss = { showAvatarPicker = false },
-                        onPickFromGallery = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+/**
+ * Signature floating rounded periwinkle-lavender sidebar for tablets & wide screens (>= 840.dp).
+ */
+@Composable
+private fun FloatingPastelSidebar(
+    profile: UserProfileEntity,
+    tabs: List<AppTab>,
+    selectedTab: AppTab,
+    onSelectTab: (AppTab) -> Unit
+) {
+    val palette = AppColors
+    val shape = RoundedCornerShape(28.dp)
+    val fill = glassFillColor(baseColor = palette.dockBg, isDock = true)
+    val border = glassBorderStroke()
+    Surface(
+        color = fill,
+        shape = shape,
+        border = border,
+        modifier = Modifier
+            .padding(start = 14.dp, top = 14.dp, bottom = 14.dp, end = 4.dp)
+            .width(210.dp)
+            .fillMaxHeight()
+            .shadow(
+                elevation = if (palette.isDark) 14.dp else 12.dp,
+                shape = shape,
+                ambientColor = if (palette.isDark) Color.Black.copy(alpha = 0.45f) else palette.primary.copy(alpha = 0.16f),
+                spotColor = if (palette.isDark) Color.Black.copy(alpha = 0.45f) else palette.primary.copy(alpha = 0.18f)
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .glassSpecularSheen(palette.isDark, strength = 0.9f)
+                .padding(horizontal = 14.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            UserAvatar(
+                profile = profile,
+                size = 58.dp,
+                onClick = { onSelectTab(AppTab.PROFILE) }
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Hi, ${profile.name}!",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(22.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                tabs.forEach { tab ->
+                    val isSelected = tab == selectedTab
+                    val (activeIcon, inactiveIcon) = tabIconsFor(tab)
+                    val itemShape = RoundedCornerShape(16.dp)
+                    Surface(
+                        onClick = { onSelectTab(tab) },
+                        shape = itemShape,
+                        color = if (isSelected) palette.primary.copy(alpha = if (palette.isDark) 0.24f else 0.14f) else Color.Transparent,
+                        border = if (isSelected) androidx.compose.foundation.BorderStroke(
+                            0.85.dp,
+                            palette.primary.copy(alpha = if (palette.isDark) 0.42f else 0.30f)
+                        ) else null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("sidebar_${tab.name.lowercase()}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isSelected) activeIcon else inactiveIcon,
+                                contentDescription = null,
+                                tint = if (isSelected) palette.primary else palette.textSecondary,
+                                modifier = Modifier.size(20.dp)
                             )
-                        },
-                        onSelectPreset = { idx -> mainVm.selectAvatarPreset(idx) },
-                        onRemoveCustomPhoto = { mainVm.resetAvatar() }
-                    )
-                }
-
-                if (showThemePicker) {
-                    ThemePickerDialog(
-                        selectedTheme = themeStyle,
-                        selectedGlass = glassStyle,
-                        onSelectTheme = mainVm::updateThemeStyle,
-                        onSelectGlass = mainVm::updateGlassStyle,
-                        onDismiss = { showThemePicker = false }
-                    )
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isSelected) palette.primary else palette.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
+

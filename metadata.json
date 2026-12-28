@@ -1,6 +1,6 @@
 {
   "name": "System",
-  "description": "Real-life Solo Leveling RPG system with quests, EXP, attributes, Lock-In focus timer, Penalty Zone recovery, analytics, themes, and local notifications.",
+  "description": "Ultra-minimal personal productivity app with habits, tasks, planner, calendar, countdowns, personal and savings goals, multi-currency wallet tracker, sleep tracking, focus timer, and custom themes.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
