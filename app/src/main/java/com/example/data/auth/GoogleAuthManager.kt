@@ -51,7 +51,7 @@ data class GoogleAuthUiState(
 
 sealed interface GoogleAuthResult {
     data class Success(val account: GoogleAccountInfo) : GoogleAuthResult
-    data object Cancelled : GoogleAuthResult
+    data class Cancelled(val note: String? = null) : GoogleAuthResult
     data class Error(val message: String) : GoogleAuthResult
 }
 
@@ -117,7 +117,7 @@ object GoogleAuthManager {
 
     suspend fun signInWithGoogle(context: Context): GoogleAuthResult {
         val activity = context.findActivity()
-            ?: return GoogleAuthResult.Error("Unable to open Google Sign-In from this screen. Please try again.")
+            ?: return GoogleAuthResult.Error("Unable to open Google Sign-In from this screen (missing Activity context).")
 
         val auth = getFirebaseAuthOrNull(activity)
             ?: return GoogleAuthResult.Error("Firebase Authentication is not available right now.")
@@ -129,10 +129,13 @@ object GoogleAuthManager {
             ""
         }
         if (serverClientId.isBlank()) {
-            return GoogleAuthResult.Error("Google Sign-In is not configured for this build.")
+            return GoogleAuthResult.Error("Google Sign-In is not configured for this build (missing Web Client ID).")
         }
 
         val credentialManager = CredentialManager.create(activity)
+        // Explicit button flow: GetSignInWithGoogleOption shows all device Google accounts
+        // without authorized-account filtering or auto-select. No nonce is sent to Google,
+        // so null is passed as rawNonce to GoogleAuthProvider.getCredential below.
         val googleOption = GetSignInWithGoogleOption.Builder(serverClientId = serverClientId).build()
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(googleOption)
@@ -147,11 +150,15 @@ object GoogleAuthManager {
             if (credential !is CustomCredential ||
                 credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
             ) {
-                return GoogleAuthResult.Error("Unexpected credential type returned by Google.")
+                return GoogleAuthResult.Error("Unexpected credential type returned by Google (${credential.type}).")
             }
 
             val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
-            val firebaseCredential = GoogleAuthProvider.getCredential(googleIdTokenCredential.idToken, null)
+            val idToken = googleIdTokenCredential.idToken
+            if (idToken.isBlank()) {
+                return GoogleAuthResult.Error("Google returned an empty sign-in token. Please try again.")
+            }
+            val firebaseCredential = GoogleAuthProvider.getCredential(idToken, null)
             val authResult: AuthResult = auth.signInWithCredential(firebaseCredential).awaitResult()
             val account = authResult.user.toGoogleAccountInfo()
                 ?: return GoogleAuthResult.Error("Signed in, but could not load your Google profile details.")
@@ -159,34 +166,38 @@ object GoogleAuthManager {
         } catch (e: CancellationException) {
             throw e
         } catch (e: GetCredentialCancellationException) {
-            Log.w(TAG, "Google Sign-In cancelled by user", e)
-            GoogleAuthResult.Cancelled
+            val rawMsg = e.errorMessage?.toString().orEmpty()
+            Log.w(TAG, "Google Sign-In cancelled (type=${e.type}, msg=${sanitizeSafeReason(rawMsg)})", e)
+            if (isLikelyConfigurationError(rawMsg)) {
+                GoogleAuthResult.Error(mapCredentialErrorMessage(e.type, rawMsg))
+            } else {
+                GoogleAuthResult.Cancelled(note = buildCancellationNote(e.type, rawMsg))
+            }
         } catch (e: NoCredentialException) {
-            Log.w(TAG, "No Google credentials available on device", e)
-            GoogleAuthResult.Error("No Google account found on this device. Add a Google account in Settings and try again.")
+            val rawMsg = e.errorMessage?.toString().orEmpty()
+            Log.w(TAG, "No Google credentials available (type=${e.type}, msg=${sanitizeSafeReason(rawMsg)})", e)
+            GoogleAuthResult.Error("No Google account available for sign-in (${e.type}). Add a Google account in Settings and try again.")
         } catch (e: GoogleIdTokenParsingException) {
             Log.e(TAG, "Invalid Google ID token", e)
-            GoogleAuthResult.Error("Google returned an invalid sign-in token. Please try again.")
+            GoogleAuthResult.Error("Google returned an invalid sign-in token (GoogleIdTokenParsingException). Please try again.")
         } catch (e: FirebaseNetworkException) {
             Log.w(TAG, "Network error during Firebase sign-in", e)
-            GoogleAuthResult.Error("Network error. Check your internet connection and try again.")
+            GoogleAuthResult.Error("Network error (FirebaseNetworkException). Check your internet connection and try again.")
         } catch (e: IOException) {
             Log.w(TAG, "IO error during Google Sign-In", e)
-            GoogleAuthResult.Error("Connection interrupted. Check your internet connection and try again.")
+            GoogleAuthResult.Error("Connection interrupted (IOException). Check your internet connection and try again.")
         } catch (e: FirebaseAuthException) {
             Log.e(TAG, "FirebaseAuthException during sign-in: ${e.errorCode}", e)
             GoogleAuthResult.Error(mapFirebaseAuthError(e))
         } catch (e: GetCredentialException) {
-            Log.w(TAG, "Credential Manager error: ${e.type}", e)
-            val msg = e.errorMessage?.toString().orEmpty()
-            if (msg.contains("network", ignoreCase = true) || msg.contains("offline", ignoreCase = true)) {
-                GoogleAuthResult.Error("Network error. Check your internet connection and try again.")
-            } else {
-                GoogleAuthResult.Error("Google Sign-In failed. Ensure Google Play services is up to date and try again.")
-            }
+            val rawMsg = e.errorMessage?.toString().orEmpty()
+            Log.w(TAG, "Credential Manager error (type=${e.type}, msg=${sanitizeSafeReason(rawMsg)})", e)
+            GoogleAuthResult.Error(mapCredentialErrorMessage(e.type, rawMsg))
         } catch (e: Exception) {
-            Log.e(TAG, "Unexpected error during Google Sign-In", e)
-            GoogleAuthResult.Error("Could not complete Google Sign-In. Please try again.")
+            val safeReason = sanitizeSafeReason(e.localizedMessage.orEmpty())
+            Log.e(TAG, "Unexpected error during Google Sign-In (${e.javaClass.simpleName}): $safeReason", e)
+            val detail = if (safeReason.isNotBlank()) " (${e.javaClass.simpleName}: $safeReason)" else " (${e.javaClass.simpleName})"
+            GoogleAuthResult.Error("Could not complete Google Sign-In$detail. Please try again.")
         }
     }
 
@@ -207,17 +218,79 @@ object GoogleAuthManager {
         warningMessage
     }
 
-    private fun mapFirebaseAuthError(e: FirebaseAuthException): String {
-        return when (e.errorCode) {
-            "ERROR_NETWORK_REQUEST_FAILED" -> "Network error. Check your internet connection and try again."
-            "ERROR_USER_DISABLED" -> "This Google account has been disabled."
-            "ERROR_INVALID_CREDENTIAL",
-            "ERROR_INVALID_IDP_RESPONSE" -> "Google authentication token expired or was rejected. Please try again."
-            "ERROR_OPERATION_NOT_ALLOWED" -> "Google Sign-In is not enabled in the Firebase project yet."
-            "ERROR_TOO_MANY_REQUESTS" -> "Too many sign-in attempts. Please wait a moment and try again."
-            else -> e.localizedMessage?.takeIf { it.isNotBlank() }
-                ?: "Authentication failed. Please try again."
+    internal fun sanitizeSafeReason(rawMsg: String): String {
+        if (rawMsg.isBlank()) return ""
+        return rawMsg
+            .replace(Regex("""AIza[0-9A-Za-z_\-]{10,}"""), "[redacted]")
+            .replace(Regex("""eyJ[0-9A-Za-z_\-\.]{10,}"""), "[redacted]")
+            .replace(Regex("""[0-9A-Za-z_\-+/=]{32,}"""), "[redacted]")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .take(140)
+    }
+
+    internal fun isLikelyConfigurationError(rawMsg: String): Boolean {
+        if (rawMsg.isBlank()) return false
+        val lower = rawMsg.lowercase()
+        val keywords = listOf(
+            "28444", "28436", "developer", "not set up", "not configured",
+            "sha-1", "sha1", "certificate", "unauthorized", "reauth",
+            "misconfig", "invalid_client", "invalid client", "developer_error",
+            "matching credential", "network", "offline", "caller is not"
+        )
+        return keywords.any { lower.contains(it) }
+    }
+
+    internal fun buildCancellationNote(type: String, rawMsg: String): String {
+        val safeMsg = sanitizeSafeReason(rawMsg)
+        val codeSuffix = if (safeMsg.isNotBlank()) " [$type: $safeMsg]" else " [$type]"
+        return "Sign-in closed before completing. If it dismissed right after picking an account, check that this APK's signing SHA-1 matches Firebase$codeSuffix."
+    }
+
+    internal fun mapCredentialErrorMessage(type: String, rawMsg: String): String {
+        val safeMsg = sanitizeSafeReason(rawMsg)
+        val lower = safeMsg.lowercase()
+        return when {
+            lower.contains("network") || lower.contains("offline") ->
+                "Network error ($type). Check your internet connection and try again."
+            lower.contains("28444") || lower.contains("developer") || lower.contains("not set up") ||
+                lower.contains("sha") || lower.contains("certificate") || lower.contains("unauthorized") ||
+                lower.contains("caller is not") ->
+                "Google Sign-In is not configured for this APK's signing SHA-1 in Firebase ($type)."
+            lower.contains("28436") || lower.contains("matching credential") ->
+                "Could not verify this Google account for this app build. Check the APK SHA-1 and Firebase OAuth setup ($type)."
+            safeMsg.isNotBlank() ->
+                "Google Sign-In failed ($type): $safeMsg"
+            else ->
+                "Google Sign-In failed ($type). Ensure Google Play services is up to date and try again."
         }
+    }
+
+    internal fun mapFirebaseAuthErrorCode(errorCode: String, fallbackMessage: String? = null): String {
+        val safeFallback = sanitizeSafeReason(fallbackMessage.orEmpty())
+        val codeLabel = errorCode.ifBlank { "UNKNOWN" }
+        return when (errorCode) {
+            "ERROR_NETWORK_REQUEST_FAILED" ->
+                "Network error ($codeLabel). Check your internet connection and try again."
+            "ERROR_USER_DISABLED" ->
+                "This Google account has been disabled ($codeLabel)."
+            "ERROR_INVALID_CREDENTIAL",
+            "ERROR_INVALID_IDP_RESPONSE" ->
+                "Google authentication token expired or was rejected ($codeLabel). Please try again."
+            "ERROR_OPERATION_NOT_ALLOWED" ->
+                "Google Sign-In is not enabled in the Firebase project yet ($codeLabel)."
+            "ERROR_TOO_MANY_REQUESTS" ->
+                "Too many sign-in attempts ($codeLabel). Please wait a moment and try again."
+            else -> if (safeFallback.isNotBlank()) {
+                "Authentication failed ($codeLabel): $safeFallback"
+            } else {
+                "Authentication failed ($codeLabel). Please try again."
+            }
+        }
+    }
+
+    private fun mapFirebaseAuthError(e: FirebaseAuthException): String {
+        return mapFirebaseAuthErrorCode(e.errorCode, e.localizedMessage)
     }
 
     private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { cont ->

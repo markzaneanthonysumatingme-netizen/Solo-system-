@@ -48,6 +48,7 @@ jobs:
             tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
             echo "Decoded debug.keystore from debug.keystore.base64"
           elif [ ! -f debug.keystore ]; then
+            echo "::warning::debug.keystore.base64 not found! Generating fallback debug.keystore whose SHA-1 will NOT match Firebase unless added to system-ddf86."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -59,6 +60,7 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
             echo "Generated fallback debug.keystore"
           fi
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
 
       - name: Build installable debug APK
         run: |

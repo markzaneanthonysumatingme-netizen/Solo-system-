@@ -358,41 +358,47 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _authUiState.update {
                 it.copy(isBusy = true, errorMessage = null, statusMessage = null)
             }
-            when (val result = GoogleAuthManager.signInWithGoogle(activityContext)) {
-                is GoogleAuthResult.Success -> {
-                    _isGuestSession.value = false
-                    _authUiState.update {
-                        it.copy(
-                            account = result.account,
-                            isBusy = false,
-                            errorMessage = null,
-                            statusMessage = null
-                        )
+            try {
+                when (val result = GoogleAuthManager.signInWithGoogle(activityContext)) {
+                    is GoogleAuthResult.Success -> {
+                        _isGuestSession.value = false
+                        _authUiState.update {
+                            it.copy(
+                                account = result.account,
+                                isBusy = false,
+                                errorMessage = null,
+                                statusMessage = null
+                            )
+                        }
+                        val label = result.account.displayName.ifBlank {
+                            result.account.email.ifBlank { "Google Account" }
+                        }
+                        showToast("Signed in as $label")
+                        SoundManager.playInteraction(SoundInteractionType.SUCCESS)
                     }
-                    val label = result.account.displayName.ifBlank {
-                        result.account.email.ifBlank { "Google Account" }
+                    is GoogleAuthResult.Cancelled -> {
+                        _authUiState.update {
+                            it.copy(
+                                isBusy = false,
+                                errorMessage = null,
+                                statusMessage = result.note
+                            )
+                        }
                     }
-                    showToast("Signed in as $label")
-                    SoundManager.playInteraction(SoundInteractionType.SUCCESS)
+                    is GoogleAuthResult.Error -> {
+                        _authUiState.update {
+                            it.copy(
+                                isBusy = false,
+                                errorMessage = result.message,
+                                statusMessage = null
+                            )
+                        }
+                        showToast(result.message)
+                    }
                 }
-                is GoogleAuthResult.Cancelled -> {
-                    _authUiState.update {
-                        it.copy(
-                            isBusy = false,
-                            errorMessage = null,
-                            statusMessage = null
-                        )
-                    }
-                }
-                is GoogleAuthResult.Error -> {
-                    _authUiState.update {
-                        it.copy(
-                            isBusy = false,
-                            errorMessage = result.message,
-                            statusMessage = null
-                        )
-                    }
-                    showToast(result.message)
+            } finally {
+                _authUiState.update { current ->
+                    if (current.isBusy) current.copy(isBusy = false) else current
                 }
             }
         }
