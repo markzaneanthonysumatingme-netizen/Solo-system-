@@ -268,6 +268,7 @@ private fun SystemAppShell(
     val secondaryScreen by viewModel.secondaryScreen.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
     val authUiState by viewModel.authUiState.collectAsStateWithLifecycle()
+    val syncUiState by viewModel.syncUiState.collectAsStateWithLifecycle()
     val cloudBackupState by viewModel.cloudBackupState.collectAsStateWithLifecycle()
     val customThemes by viewModel.customThemes.collectAsStateWithLifecycle()
     val habits by viewModel.habits.collectAsStateWithLifecycle()
@@ -642,12 +643,14 @@ private fun SystemAppShell(
                                     AppTab.PROFILE -> ProfileScreen(
                                         profile = profile,
                                         authState = authUiState,
+                                        syncState = syncUiState,
                                         cloudBackupState = cloudBackupState,
                                         unreadNotifications = notifications.count { !it.isRead },
                                         onEditProfile = viewModel::updateProfileInfo,
                                         onChangeAvatar = { showAvatarPicker = true },
                                         onGoogleSignIn = viewModel::signInWithGoogle,
                                         onGoogleSignOut = viewModel::signOutGoogle,
+                                        onSyncNow = viewModel::syncNow,
                                         onClearAuthMessages = viewModel::clearAuthMessages,
                                         onLoadCloudStatusIfNeeded = { viewModel.refreshCloudBackupStatus(force = false) },
                                         onRefreshCloudBackup = { viewModel.refreshCloudBackupStatus(force = true) },

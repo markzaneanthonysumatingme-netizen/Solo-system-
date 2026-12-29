@@ -12,7 +12,10 @@ import com.example.data.auth.GoogleAuthUiState
 import com.example.data.backup.CloudBackupRepository
 import com.example.data.backup.CloudBackupResult
 import com.example.data.local.SoloSystemDatabase
+import com.example.data.sync.AccountSyncManager
+import com.example.data.sync.SyncUiState
 import com.google.firebase.auth.FirebaseAuth
+import org.json.JSONObject
 import java.io.File
 import com.example.data.model.AlarmEntity
 import com.example.data.model.AlarmTone
@@ -82,6 +85,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -285,6 +291,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _cloudBackupState = MutableStateFlow(CloudBackupUiState())
     val cloudBackupState: StateFlow<CloudBackupUiState> = _cloudBackupState.asStateFlow()
 
+    private val syncManager = AccountSyncManager(
+        context = getApplication(),
+        db = repository.db,
+        repository = repository,
+        clockStore = clockStore,
+        soundStore = soundStore,
+        trainingStore = trainingStore,
+        scope = viewModelScope,
+        onExportGlassSettings = ::exportGlassSettingsJson,
+        onApplyGlassSettings = ::applyGlassSettingsJson,
+        onRemoteDataApplied = {
+            viewModelScope.launch {
+                val prof = repository.getProfileOnce()
+                if (prof != null) {
+                    SoundManager.applySettings(prof)
+                    SystemAlarmScheduler.scheduleAll(getApplication(), prof)
+                }
+                SoundManager.applySoundPreferences(soundStore.preferences.value)
+                refreshWidget()
+                refreshCloudBackupStatus(force = true)
+            }
+        }
+    )
+    val syncUiState: StateFlow<SyncUiState> = syncManager.syncState
+
+    private var syncObserverJob: Job? = null
+
     private var lastObservedAuthUid: String? = null
     private var firebaseAuth: FirebaseAuth? = null
     private val authStateListener = FirebaseAuth.AuthStateListener { auth ->
@@ -301,6 +334,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             current.copy(account = account)
         }
         _isAuthChecked.value = true
+        if (_isInitialized.value) {
+            syncManager.startForAccount(account)
+        }
     }
 
     init {
@@ -338,12 +374,107 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             SystemAlarmScheduler.scheduleAll(getApplication(), prof)
             _isInitialized.value = true
             refreshWidget()
+            syncManager.startForAccount(_authUiState.value.account)
+            startSyncChangeObserver()
         }
     }
 
     override fun onCleared() {
+        syncObserverJob?.cancel()
+        syncManager.stop()
         firebaseAuth?.removeAuthStateListener(authStateListener)
         super.onCleared()
+    }
+
+    fun syncNow() {
+        syncManager.syncNow(reason = "manual")
+    }
+
+    private fun startSyncChangeObserver() {
+        if (syncObserverJob != null) return
+        syncObserverJob = viewModelScope.launch {
+            val core1 = combine(
+                repository.profileFlow,
+                repository.customThemesFlow,
+                repository.habitsFlow,
+                repository.habitLogsFlow,
+                repository.tasksFlow
+            ) { p, ct, h, hl, t -> listOf(p, ct, h, hl, t).hashCode() }
+            val core2 = combine(
+                repository.plannerEventsFlow,
+                repository.focusSessionsFlow,
+                repository.trainingRoutinesFlow,
+                repository.trainingLogsFlow,
+                repository.alarmsFlow
+            ) { pe, fs, tr, tl, a -> listOf(pe, fs, tr, tl, a).hashCode() }
+            val core3 = combine(
+                repository.sleepSchedulesFlow,
+                repository.sleepRecordsFlow,
+                repository.countdownsFlow,
+                repository.personalGoalsFlow,
+                repository.goalMilestonesFlow
+            ) { ss, sr, cd, pg, gm -> listOf(ss, sr, cd, pg, gm).hashCode() }
+            val core4 = combine(
+                repository.savingsGoalsFlow,
+                repository.savingsContributionsFlow,
+                repository.walletsFlow,
+                repository.walletTransactionsFlow,
+                repository.walletCategoriesFlow
+            ) { sg, sc, w, wt, wc -> listOf(sg, sc, w, wt, wc).hashCode() }
+            val settings1 = combine(
+                _glassConfig,
+                clockStore.settings,
+                clockStore.alarmMeta,
+                soundStore.preferences,
+                trainingStore.customExercises
+            ) { g, cs, am, sp, ce -> listOf(g, cs, am, sp, ce).hashCode() }
+            val settings2 = combine(
+                trainingStore.favoriteExerciseIds,
+                trainingStore.favoriteRoutineIds,
+                trainingStore.schedules,
+                trainingStore.sessionRecords
+            ) { fe, fr, ws, wr -> listOf(fe, fr, ws, wr).hashCode() }
+
+            combine(
+                combine(core1, core2) { a, b -> a * 31 + b },
+                combine(core3, core4) { a, b -> a * 31 + b },
+                combine(settings1, settings2) { a, b -> a * 31 + b }
+            ) { g1, g2, g3 -> (g1 * 31 + g2) * 31 + g3 }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    syncManager.onLocalDataChanged()
+                }
+        }
+    }
+
+    private fun exportGlassSettingsJson(): JSONObject {
+        val g = _glassConfig.value
+        return JSONObject().apply {
+            put("glassOpacity", g.glassOpacity.toDouble())
+            put("blurIntensity", g.blurIntensity.toDouble())
+            put("ambientLightingEnabled", g.ambientLightingEnabled)
+            put("cardBorderStyle", g.cardBorderStyle.name)
+        }
+    }
+
+    private fun applyGlassSettingsJson(obj: JSONObject) {
+        val opacity = obj.optDouble("glassOpacity", _glassConfig.value.glassOpacity.toDouble()).toFloat().coerceIn(0.28f, 0.92f)
+        val blur = obj.optDouble("blurIntensity", _glassConfig.value.blurIntensity.toDouble()).toFloat().coerceIn(0.15f, 1.0f)
+        val ambient = obj.optBoolean("ambientLightingEnabled", _glassConfig.value.ambientLightingEnabled)
+        val border = CardBorderStyle.fromName(obj.optString("cardBorderStyle", _glassConfig.value.cardBorderStyle.name))
+        _glassConfig.value = GlassAppearanceConfig(
+            glassOpacity = opacity,
+            blurIntensity = blur,
+            ambientLightingEnabled = ambient,
+            cardBorderStyle = border
+        )
+        glassPrefs.edit()
+            .putFloat("glass_opacity", opacity)
+            .putFloat("blur_intensity", blur)
+            .putBoolean("ambient_lighting", ambient)
+            .putString("card_border_style", border.name)
+            .apply()
     }
 
     fun continueWithoutAccount() {
@@ -410,6 +541,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _authUiState.update {
                 it.copy(isBusy = true, errorMessage = null, statusMessage = null)
             }
+            // Flush any pending local changes to Firestore before detaching auth session.
+            syncManager.flushBeforeSignOut()
+            syncManager.stop()
             val warning = GoogleAuthManager.signOut(context)
             _isGuestSession.value = false
             _cloudBackupState.value = CloudBackupUiState()
@@ -1856,9 +1990,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _cloudBackupState.update {
                 it.copy(isUploading = true, errorMessage = null, successMessage = null)
             }
+            var uploadedRevision = 0L
             val compactJson = try {
                 withContext(Dispatchers.IO) {
-                    BackupManager.exportToJson(repository.db, pretty = false)
+                    val base = BackupManager.exportToJson(repository.db, pretty = false)
+                    val enriched = syncManager.enrichBackupForManualUpload(uid, base)
+                    if (enriched != null) {
+                        uploadedRevision = enriched.second
+                        enriched.first
+                    } else {
+                        base
+                    }
                 }
             } catch (_: Exception) {
                 _cloudBackupState.update {
@@ -1885,6 +2027,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             when (result) {
                 is CloudBackupResult.Success -> {
                     val meta = result.value
+                    if (uploadedRevision > 0L) {
+                        syncManager.recordManualUpload(uid, uploadedRevision, meta.updatedAtMs)
+                    }
                     _cloudBackupState.update {
                         it.copy(
                             isUploading = false,
@@ -2048,6 +2193,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 SoundManager.playInteraction(SoundInteractionType.SUCCESS)
+                syncManager.onCloudBackupManuallyRestored(pending.jsonData)
                 showToast("Cloud backup restored")
                 refreshCloudBackupStatus(force = true)
             } else {

@@ -1,0 +1,22 @@
+rules_version = '2';
+
+// Matches the live Firestore rules on project `system-ddf86` (database `(default)`).
+// Multi-device real-time account sync and Cloud Backup v1 both store validated JSON
+// snapshots at `/users/{userId}/backups/latest` strictly scoped to Firebase Auth UID.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId}/backups/{backupId} {
+      allow read, delete: if request.auth != null && request.auth.uid == userId;
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['data', 'createdAt', 'updatedAt', 'version'])
+        && request.resource.data.data is string
+        && request.resource.data.data.size() <= 900000
+        && request.resource.data.version is int;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

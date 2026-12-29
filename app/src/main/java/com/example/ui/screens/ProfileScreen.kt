@@ -87,6 +87,8 @@ import com.example.ui.components.PastelBadgePill
 import com.example.ui.components.PastelSquircleIcon
 import com.example.ui.components.UserAvatar
 import com.example.ui.theme.AppColors
+import com.example.data.sync.SyncPhase
+import com.example.data.sync.SyncUiState
 import com.example.ui.viewmodel.CloudBackupUiState
 import com.example.ui.viewmodel.PendingCloudRestore
 import com.example.ui.viewmodel.SecondaryScreen
@@ -98,12 +100,14 @@ import java.util.Locale
 fun ProfileScreen(
     profile: UserProfileEntity,
     authState: GoogleAuthUiState,
+    syncState: SyncUiState,
     cloudBackupState: CloudBackupUiState,
     unreadNotifications: Int,
     onEditProfile: (String, String, String) -> Unit,
     onChangeAvatar: () -> Unit,
     onGoogleSignIn: (Context) -> Unit,
     onGoogleSignOut: (Context) -> Unit,
+    onSyncNow: () -> Unit,
     onClearAuthMessages: () -> Unit,
     onLoadCloudStatusIfNeeded: () -> Unit,
     onRefreshCloudBackup: () -> Unit,
@@ -176,8 +180,10 @@ fun ProfileScreen(
             Spacer(Modifier.height(6.dp))
             GoogleAccountCard(
                 authState = authState,
+                syncState = syncState,
                 onSignIn = { onGoogleSignIn(context) },
                 onSignOut = { onGoogleSignOut(context) },
+                onSyncNow = onSyncNow,
                 onDismissMessage = onClearAuthMessages
             )
         }
@@ -295,11 +301,9 @@ fun ProfileScreen(
 }
 
 private val CLOUD_V1_EXCLUSIONS = listOf(
-    "Imported audio files",
-    "Custom images and avatars",
+    "Device-local imported audio files (and custom alarm ringtone URIs tied to one phone)",
     "Passcode hash, passcode salt, passcode enabled state, and session lock state",
-    "notification_logs and exchange_rate_entries",
-    "Device-local training, clock, sound, and appearance settings stored outside Room (TrainingStore, ClockPreferencesStore, SoundPreferencesStore, and glass appearance prefs)"
+    "notification_logs and exchange_rate_entries"
 )
 
 @Composable
@@ -376,7 +380,7 @@ private fun CloudBackupCard(
                             "Last backup: $timeLabel · $sizeLabel"
                         }
                         state.hasLoadedOnce -> "No cloud backup saved yet."
-                        else -> "Manual cloud backup (up to 900 KB)."
+                        else -> "Synced cloud slot (up to 900 KB)."
                     }
                     Text(
                         text = statusSubtitle,
@@ -389,7 +393,7 @@ private fun CloudBackupCard(
 
             if (isSignedIn) {
                 Text(
-                    text = "Backup v1 stores your main Room data only. Excluded: imported audio, custom images/avatars, passcode/lock state, notification_logs, exchange_rate_entries, and device-local settings outside Room.",
+                    text = "Manual cloud backup stores your Room data, profile photo, and portable settings (up to 900 KB). Still excluded: device-local imported audio files, passcode/lock state, notification_logs, and exchange_rate_entries.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.textMuted
                 )
@@ -610,7 +614,7 @@ private fun ExclusionsWarningBox() {
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = "Not included in Cloud Backup v1:",
+                text = "Not included in cloud sync/backup:",
                 style = MaterialTheme.typography.labelLarge,
                 color = AppColors.textPrimary
             )
@@ -644,9 +648,9 @@ private fun CloudBackupConfirmDialog(
                 Text(
                     text = if (hasExistingBackup) {
                         val whenText = formatBackupTime(existingBackupTimeMs)
-                        "This will overwrite your existing cloud backup ($whenText) with your current local Room data. Manual backup only — no automatic sync is enabled."
+                        "This overwrites your synced cloud snapshot ($whenText) with your current data, compressed profile photo, and portable settings."
                     } else {
-                        "This uploads a compact JSON snapshot of your current local Room data to your private Google account backup slot."
+                        "This uploads a compact JSON snapshot of your current data, compressed profile photo, and portable settings to your Google account."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.textSecondary
@@ -818,8 +822,10 @@ private fun formatBackupSize(utf8Bytes: Int): String {
 @Composable
 private fun GoogleAccountCard(
     authState: GoogleAuthUiState,
+    syncState: SyncUiState,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
+    onSyncNow: () -> Unit,
     onDismissMessage: () -> Unit
 ) {
     val account = authState.account
@@ -911,8 +917,58 @@ private fun GoogleAccountCard(
                         }
                     }
                 }
+                val (badgeText, badgeBg, badgeInk) = when (syncState.phase) {
+                    SyncPhase.SYNCED -> Triple("Synced", AppColors.pastelMint, AppColors.inkMint)
+                    SyncPhase.CHECKING, SyncPhase.SYNCING -> Triple("Syncing…", AppColors.pastelSky, AppColors.inkSky)
+                    SyncPhase.OFFLINE_PENDING -> Triple("Pending", AppColors.pastelAmber, AppColors.inkAmber)
+                    SyncPhase.ERROR -> Triple("Sync issue", AppColors.pastelPink, AppColors.inkPink)
+                    else -> Triple("Ready", AppColors.pastelSky, AppColors.inkSky)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        PastelBadgePill(
+                            text = badgeText,
+                            bgColor = badgeBg,
+                            textColor = badgeInk
+                        )
+                        val detailText = when {
+                            !syncState.errorMessage.isNullOrBlank() -> syncState.errorMessage
+                            !syncState.statusMessage.isNullOrBlank() -> syncState.statusMessage
+                            syncState.lastSyncedAtMs > 0L -> "Last sync: ${formatBackupTime(syncState.lastSyncedAtMs)}"
+                            else -> "Auto-syncs across devices"
+                        }
+                        Text(
+                            text = detailText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (!syncState.errorMessage.isNullOrBlank()) AppColors.inkPink else AppColors.textMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("google_sync_status")
+                        )
+                    }
+                    IconButton(
+                        onClick = onSyncNow,
+                        enabled = !authState.isBusy && syncState.phase != SyncPhase.SYNCING && syncState.phase != SyncPhase.CHECKING,
+                        modifier = Modifier.testTag("sync_now_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Sync now",
+                            tint = AppColors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
                 Text(
-                    text = "Your local profile and offline records remain stored separately on this device.",
+                    text = "Your profile name, photo, habits, tasks, goals, wallets, sleep, alarms, and settings sync automatically across devices via your Google account.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.textMuted
                 )

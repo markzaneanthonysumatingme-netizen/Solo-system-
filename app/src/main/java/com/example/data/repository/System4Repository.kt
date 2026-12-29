@@ -695,4 +695,37 @@ class System4Repository(val db: SoloSystemDatabase) {
             ensureInitialized()
         }
     }
+
+    /**
+     * Clears all local account-bound Room tables (including profile & wallet categories)
+     * and re-seeds clean defaults when switching between different Google accounts on the same phone.
+     * Never deletes cloud data in Firestore.
+     */
+    suspend fun resetForAccountSwitch() {
+        db.withTransaction {
+            db.habitLogDao().deleteAll()
+            db.habitDao().deleteAll()
+            db.taskDao().deleteAll()
+            db.plannerEventDao().deleteAll()
+            db.focusSessionDao().deleteAll()
+            db.trainingLogDao().deleteAll()
+            db.trainingRoutineDao().deleteAll()
+            db.alarmDao().deleteAll()
+            db.notificationLogDao().clearAll()
+            db.sleepRecordDao().deleteAll()
+            db.sleepScheduleDao().deleteAll()
+            db.countdownDao().deleteAll()
+            db.goalMilestoneDao().deleteAll()
+            db.personalGoalDao().deleteAll()
+            db.savingsContributionDao().deleteAll()
+            db.savingsGoalDao().deleteAll()
+            db.walletTransactionDao().deleteAll()
+            db.walletCategoryDao().deleteAll()
+            db.walletDao().deleteAll()
+            db.customThemeDao().deleteAll()
+            db.exchangeRateDao().deleteAll()
+            db.userProfileDao().upsert(UserProfileEntity())
+            ensureInitialized()
+        }
+    }
 }

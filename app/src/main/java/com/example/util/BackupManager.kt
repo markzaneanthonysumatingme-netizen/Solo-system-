@@ -91,6 +91,56 @@ object BackupManager {
         val fallbackCount: Int
     )
 
+    data class SyncEnvelopeMeta(
+        val revision: Long,
+        val updatedAtMs: Long,
+        val originSession: String,
+        val ownerUid: String
+    )
+
+    fun extractSyncMeta(jsonText: String): SyncEnvelopeMeta? {
+        return try {
+            val root = JSONObject(jsonText)
+            val meta = root.optJSONObject("syncMeta") ?: return null
+            SyncEnvelopeMeta(
+                revision = meta.optLong("revision", 0L).coerceAtLeast(0L),
+                updatedAtMs = meta.optLong("updatedAtMs", 0L).coerceAtLeast(0L),
+                originSession = meta.optString("originSession", ""),
+                ownerUid = meta.optString("ownerUid", "")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun enrichWithSyncEnvelope(
+        baseCompactJson: String,
+        meta: SyncEnvelopeMeta,
+        avatarBase64: String? = null,
+        hasCustomAvatar: Boolean = false,
+        portableSettings: JSONObject? = null
+    ): String {
+        val root = JSONObject(baseCompactJson)
+        root.put(
+            "syncMeta",
+            JSONObject().apply {
+                put("revision", meta.revision)
+                put("updatedAtMs", meta.updatedAtMs)
+                put("originSession", meta.originSession)
+                put("ownerUid", meta.ownerUid)
+            }
+        )
+        if (hasCustomAvatar && !avatarBase64.isNullOrBlank()) {
+            root.put("syncAvatarBase64", avatarBase64)
+        } else {
+            root.put("syncAvatarRemoved", true)
+        }
+        if (portableSettings != null) {
+            root.put("portableSettings", portableSettings)
+        }
+        return root.toString()
+    }
+
     suspend fun exportToJson(db: SoloSystemDatabase, pretty: Boolean = true): String {
         val root = JSONObject()
         root.put("backupVersion", BACKUP_VERSION)

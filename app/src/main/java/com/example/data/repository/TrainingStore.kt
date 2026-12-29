@@ -359,6 +359,53 @@ class TrainingStore(context: Context) {
         prefs.edit().putString(KEY_SESSION_RECORDS, arr.toString()).apply()
     }
 
+    fun exportPortableJson(): JSONObject = JSONObject().apply {
+        put("customExercises", prefs.getString(KEY_CUSTOM_EXERCISES, "[]") ?: "[]")
+        put("favoriteExercises", JSONArray(prefs.getStringSet(KEY_FAV_EXERCISES, emptySet()).orEmpty().toList()))
+        put("favoriteRoutines", JSONArray(prefs.getStringSet(KEY_FAV_ROUTINES, emptySet()).orEmpty().toList()))
+        put("schedules", prefs.getString(KEY_SCHEDULES, "[]") ?: "[]")
+        put("sessionRecords", prefs.getString(KEY_SESSION_RECORDS, "[]") ?: "[]")
+        put("savedSessionIds", JSONArray(prefs.getStringSet(KEY_SAVED_SESSION_IDS, emptySet()).orEmpty().toList()))
+    }
+
+    fun applyPortableJson(obj: JSONObject) {
+        val editor = prefs.edit()
+        if (obj.has("customExercises")) {
+            editor.putString(KEY_CUSTOM_EXERCISES, obj.optString("customExercises", "[]"))
+        }
+        obj.optJSONArray("favoriteExercises")?.let { arr ->
+            editor.putStringSet(KEY_FAV_EXERCISES, (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet())
+        }
+        obj.optJSONArray("favoriteRoutines")?.let { arr ->
+            editor.putStringSet(KEY_FAV_ROUTINES, (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet())
+        }
+        if (obj.has("schedules")) {
+            editor.putString(KEY_SCHEDULES, obj.optString("schedules", "[]"))
+        }
+        if (obj.has("sessionRecords")) {
+            editor.putString(KEY_SESSION_RECORDS, obj.optString("sessionRecords", "[]"))
+        }
+        obj.optJSONArray("savedSessionIds")?.let { arr ->
+            editor.putStringSet(KEY_SAVED_SESSION_IDS, (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet())
+        }
+        editor.apply()
+        _customExercises.value = loadCustomExercises()
+        _favoriteExerciseIds.value = loadStringSet(KEY_FAV_EXERCISES)
+        _favoriteRoutineIds.value = loadStringSet(KEY_FAV_ROUTINES)
+        _schedules.value = loadSchedules()
+        _sessionRecords.value = loadSessionRecords()
+    }
+
+    fun resetToDefaults() {
+        prefs.edit().clear().apply()
+        _customExercises.value = emptyList()
+        _favoriteExerciseIds.value = emptySet()
+        _favoriteRoutineIds.value = emptySet()
+        _schedules.value = emptyList()
+        _activeSession.value = null
+        _sessionRecords.value = emptyList()
+    }
+
     companion object {
         private const val PREFS_NAME = "system_training_store"
         private const val KEY_CUSTOM_EXERCISES = "custom_exercises"

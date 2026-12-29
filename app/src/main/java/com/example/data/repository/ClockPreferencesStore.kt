@@ -131,6 +131,94 @@ class ClockPreferencesStore(context: Context) {
     fun resolveUse24Hour(mode: TimeFormatMode = _settings.value.timeFormatMode): Boolean =
         resolveUse24Hour(appContext, mode)
 
+    fun exportPortableJson(): JSONObject {
+        val s = _settings.value
+        val metaObj = JSONObject()
+        _alarmMeta.value.forEach { (id, meta) ->
+            metaObj.put(
+                id.toString(),
+                JSONObject().apply {
+                    put("snooze", meta.snoozeMinutes)
+                    put("soundId", meta.soundId.takeUnless { it.startsWith("imported:") }.orEmpty())
+                    put("volume", meta.volume.toDouble())
+                }
+            )
+        }
+        return JSONObject().apply {
+            put("timeFormatMode", s.timeFormatMode.id)
+            put("quietHoursEnabled", s.quietHoursEnabled)
+            put("quietStartHour", s.quietStartHour)
+            put("quietStartMinute", s.quietStartMinute)
+            put("quietEndHour", s.quietEndHour)
+            put("quietEndMinute", s.quietEndMinute)
+            put("focusReminderHour", s.focusReminderHour)
+            put("focusReminderMinute", s.focusReminderMinute)
+            put("alarmMeta", metaObj)
+        }
+    }
+
+    fun applyPortableJson(obj: JSONObject) {
+        val mode = TimeFormatMode.fromId(obj.optString("timeFormatMode", _settings.value.timeFormatMode.id))
+        val qEnabled = obj.optBoolean("quietHoursEnabled", _settings.value.quietHoursEnabled)
+        val qsh = obj.optInt("quietStartHour", _settings.value.quietStartHour).coerceIn(0, 23)
+        val qsm = obj.optInt("quietStartMinute", _settings.value.quietStartMinute).coerceIn(0, 59)
+        val qeh = obj.optInt("quietEndHour", _settings.value.quietEndHour).coerceIn(0, 23)
+        val qem = obj.optInt("quietEndMinute", _settings.value.quietEndMinute).coerceIn(0, 59)
+        val fh = obj.optInt("focusReminderHour", _settings.value.focusReminderHour).coerceIn(0, 23)
+        val fm = obj.optInt("focusReminderMinute", _settings.value.focusReminderMinute).coerceIn(0, 59)
+        prefs.edit()
+            .putString(KEY_TIME_FORMAT_MODE, mode.id)
+            .putBoolean(KEY_QUIET_ENABLED, qEnabled)
+            .putInt(KEY_QUIET_START_H, qsh)
+            .putInt(KEY_QUIET_START_M, qsm)
+            .putInt(KEY_QUIET_END_H, qeh)
+            .putInt(KEY_QUIET_END_M, qem)
+            .putInt(KEY_FOCUS_H, fh)
+            .putInt(KEY_FOCUS_M, fm)
+            .apply()
+        _settings.value = ClockSettings(
+            timeFormatMode = mode,
+            quietHoursEnabled = qEnabled,
+            quietStartHour = qsh,
+            quietStartMinute = qsm,
+            quietEndHour = qeh,
+            quietEndMinute = qem,
+            focusReminderHour = fh,
+            focusReminderMinute = fm
+        )
+        syncGlobalFormat(mode)
+
+        obj.optJSONObject("alarmMeta")?.let { metaRoot ->
+            val currentMap = _alarmMeta.value
+            val nextMap = mutableMapOf<Long, AlarmMeta>()
+            val keys = metaRoot.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val id = key.toLongOrNull() ?: continue
+                val o = metaRoot.optJSONObject(key) ?: continue
+                val existingLocal = currentMap[id]
+                val syncedSoundId = o.optString("soundId", "")
+                nextMap[id] = AlarmMeta(
+                    snoozeMinutes = o.optInt("snooze", 10).coerceIn(1, 60),
+                    customSoundUri = existingLocal?.customSoundUri.orEmpty(),
+                    customSoundTitle = existingLocal?.customSoundTitle.orEmpty(),
+                    soundId = syncedSoundId.ifBlank { existingLocal?.soundId.orEmpty() },
+                    volume = o.optDouble("volume", -1.0).toFloat()
+                )
+            }
+            persistAlarmMeta(nextMap)
+            _alarmMeta.value = nextMap
+        }
+    }
+
+    fun resetToDefaults() {
+        prefs.edit().clear().apply()
+        val defaults = ClockSettings()
+        _settings.value = defaults
+        _alarmMeta.value = emptyMap()
+        syncGlobalFormat(defaults.timeFormatMode)
+    }
+
     private fun syncGlobalFormat(mode: TimeFormatMode) {
         DateTimeUtils.globalUse24Hour = resolveUse24Hour(appContext, mode)
     }

@@ -139,6 +139,65 @@ class SoundPreferencesStore(context: Context) {
         }
     }
 
+    fun exportPortableJson(): JSONObject {
+        val data = _preferences.value
+        val safeDefaultAlarm = data.defaultAlarmSoundId.takeUnless { it.startsWith("imported:") }
+            ?: SoundPreferences.DEFAULT_ALARM_SOUND_ID
+        val safeSingleUi = data.singleUiSoundId.takeUnless { it.startsWith("imported:") }
+            ?: SoundPreferences.DEFAULT_SINGLE_UI_SOUND_ID
+        val safeInteractionSounds = data.interactionSoundId.filterValues { !it.startsWith("imported:") }
+        return JSONObject().apply {
+            put("masterUiSoundsEnabled", data.masterUiSoundsEnabled)
+            put("uiVolume", data.uiVolume.toDouble())
+            put("previewVolume", data.previewVolume.toDouble())
+            put("alarmVolume", data.alarmVolume.toDouble())
+            put("defaultAlarmSoundId", safeDefaultAlarm)
+            put("alarmVibrationDefault", data.alarmVibrationDefault)
+            put("singleUiSoundMode", data.singleUiSoundMode)
+            put("singleUiSoundId", safeSingleUi)
+            put("interactionEnabled", JSONObject(writeBoolMap(data.interactionEnabled)))
+            put("interactionSoundId", JSONObject(writeStringMap(safeInteractionSounds)))
+            put("interactionVolume", JSONObject(writeFloatMap(data.interactionVolume)))
+        }
+    }
+
+    fun applyPortableJson(obj: JSONObject) {
+        val current = _preferences.value
+        val availableImportedIds = current.importedSounds.map { it.id }.toSet()
+        fun keepIfAvailable(soundId: String, fallback: String): String =
+            if (soundId.isBlank() || (soundId.startsWith("imported:") && soundId !in availableImportedIds)) fallback else soundId
+
+        val importedEnabled = obj.optJSONObject("interactionEnabled")?.let { readBoolMap(it.toString()) }
+            ?: current.interactionEnabled
+        val importedSoundsMap = obj.optJSONObject("interactionSoundId")?.let { raw ->
+            readStringMap(raw.toString()).filterValues { !it.startsWith("imported:") || it in availableImportedIds }
+        } ?: current.interactionSoundId
+        val importedVolumes = obj.optJSONObject("interactionVolume")?.let { readFloatMap(it.toString()) }
+            ?: current.interactionVolume
+
+        val next = current.copy(
+            masterUiSoundsEnabled = obj.optBoolean("masterUiSoundsEnabled", current.masterUiSoundsEnabled),
+            uiVolume = obj.optDouble("uiVolume", current.uiVolume.toDouble()).toFloat().coerceIn(0f, 1f),
+            previewVolume = obj.optDouble("previewVolume", current.previewVolume.toDouble()).toFloat().coerceIn(0.1f, 1f),
+            alarmVolume = obj.optDouble("alarmVolume", current.alarmVolume.toDouble()).toFloat().coerceIn(0.1f, 1f),
+            defaultAlarmSoundId = keepIfAvailable(
+                obj.optString("defaultAlarmSoundId", current.defaultAlarmSoundId),
+                SoundPreferences.DEFAULT_ALARM_SOUND_ID
+            ),
+            alarmVibrationDefault = obj.optBoolean("alarmVibrationDefault", current.alarmVibrationDefault),
+            singleUiSoundMode = obj.optBoolean("singleUiSoundMode", current.singleUiSoundMode),
+            singleUiSoundId = keepIfAvailable(
+                obj.optString("singleUiSoundId", current.singleUiSoundId),
+                SoundPreferences.DEFAULT_SINGLE_UI_SOUND_ID
+            ),
+            interactionEnabled = importedEnabled,
+            interactionSoundId = importedSoundsMap,
+            interactionVolume = importedVolumes
+        )
+        _preferences.value = next
+        savePreferences(prefs, next)
+    }
+
     private fun updateAndSave(transform: (SoundPreferences) -> SoundPreferences) {
         val next = transform(_preferences.value)
         _preferences.value = next
