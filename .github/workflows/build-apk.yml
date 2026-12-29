@@ -67,6 +67,21 @@ jobs:
           fi
           keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
 
+      - name: Prepare google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -f app/google-services.json ]; then
+            echo "Found app/google-services.json in repository."
+          elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            mkdir -p app
+            printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Created app/google-services.json from GitHub secret GOOGLE_SERVICES_JSON."
+          else
+            echo "::error::app/google-services.json is missing! AI Studio omits it when pushing to GitHub. Save its JSON content in GitHub Secret GOOGLE_SERVICES_JSON (permanent fix) or upload it into lowercase app/google-services.json."
+            exit 1
+          fi
+
       - name: Build installable debug APK
         run: |
           if [ -f ./gradlew ]; then
