@@ -243,14 +243,15 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(52.dp)
-                .clip(CircleShape)
-                .background(AppColors.secondaryBg),
-            contentAlignment = Alignment.Center
+        Surface(
+            shape = CircleShape,
+            color = glassFillColor(baseColor = AppColors.secondaryBg),
+            border = glassBorderStroke(),
+            modifier = Modifier.size(56.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = AppColors.textMuted, modifier = Modifier.size(24.dp))
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = AppColors.textSecondary, modifier = Modifier.size(24.dp))
+            }
         }
         Text(title, style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary, textAlign = TextAlign.Center)
         Text(message, style = MaterialTheme.typography.bodyMedium, color = AppColors.textSecondary, textAlign = TextAlign.Center)
@@ -467,14 +468,9 @@ fun CurrencyPickerDialog(
                     placeholder = { Text("Search code or name (PHP, USD, JPY)") },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = AppColors.textMuted) },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth().testTag("currency_search_input"),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AppColors.primary,
-                        unfocusedBorderColor = AppColors.borderSubtle,
-                        focusedTextColor = AppColors.textPrimary,
-                        unfocusedTextColor = AppColors.textPrimary
-                    )
+                    colors = glassOutlinedFieldColors()
                 )
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(modifier = Modifier.weight(1f, fill = false)) {

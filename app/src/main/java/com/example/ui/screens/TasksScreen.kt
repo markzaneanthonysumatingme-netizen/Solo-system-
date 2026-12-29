@@ -322,9 +322,9 @@ private fun TaskEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(if (initial == null) "New Task" else "Edit Task", style = MaterialTheme.typography.titleLarge, color = AppColors.textPrimary)
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Task title") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("task_title_input"))
-                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Notes (optional)") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Task title") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = bentoOutlinedFieldColors(), modifier = Modifier.fillMaxWidth().testTag("task_title_input"))
+                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Notes (optional)") }, shape = RoundedCornerShape(16.dp), colors = bentoOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = bentoOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
 
                 Text("Priority", style = MaterialTheme.typography.labelLarge, color = AppColors.textSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

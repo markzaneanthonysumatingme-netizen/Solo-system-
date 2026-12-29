@@ -65,6 +65,7 @@ import com.example.ui.components.GlassDialogSurface
 import com.example.ui.components.MinimalCard
 import com.example.ui.components.MinimalTopBar
 import com.example.ui.components.TimeRangeSelectorRow
+import com.example.ui.components.glassOutlinedFieldColors
 import com.example.ui.theme.AppColors
 import com.example.util.DateTimeUtils
 import com.example.util.SleepDndHelper
@@ -302,7 +303,7 @@ private fun SleepScheduleEditorDialog(
         GlassDialogSurface {
             Column(modifier = Modifier.padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(if (initial == null) "New Sleep Schedule" else "Edit Schedule", style = MaterialTheme.typography.titleLarge, color = AppColors.textPrimary)
-                OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Label") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Label") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
                 TimeRangeSelectorRow(
                     startLabel = "Bedtime",
                     startHour = bedH,
@@ -381,7 +382,7 @@ private fun ManualSleepLogDialog(
                     Text("${durationHours}h ${durationMins}m", style = MaterialTheme.typography.headlineSmall, color = AppColors.textPrimary, modifier = Modifier.weight(1f))
                     OutlinedButton(onClick = { durationHours = (durationHours + 1).coerceAtMost(14) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("+1h") }
                 }
-                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes (optional)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes (optional)") }, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel", color = AppColors.textSecondary) }
                     Button(

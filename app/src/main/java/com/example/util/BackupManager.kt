@@ -33,9 +33,65 @@ import org.json.JSONObject
  */
 object BackupManager {
 
-    private const val BACKUP_VERSION = 3
+    const val BACKUP_VERSION = 3
+    val SUPPORTED_VERSIONS = setOf(2, 3)
+    val FORBIDDEN_PROFILE_KEYS = setOf(
+        "passcodeHash",
+        "passcodeSalt",
+        "passcodeEnabled",
+        "isSessionLocked"
+    )
+    private val KNOWN_ARRAY_SECTIONS = listOf(
+        "customThemes",
+        "habits",
+        "habitLogs",
+        "tasks",
+        "quests",
+        "plannerEvents",
+        "focusSessions",
+        "trainingRoutines",
+        "trainingLogs",
+        "alarms",
+        "sleepSchedules",
+        "sleepRecords",
+        "countdowns",
+        "personalGoals",
+        "goalMilestones",
+        "savingsGoals",
+        "savingsContributions",
+        "wallets",
+        "walletTransactions",
+        "walletCategories"
+    )
 
-    suspend fun exportToJson(db: SoloSystemDatabase): String {
+    data class BackupPreviewInfo(
+        val version: Int,
+        val exportedAtMs: Long,
+        val profileName: String,
+        val sectionCounts: Map<String, Int>,
+        val totalRecords: Int,
+        val charLength: Int,
+        val utf8Bytes: Int,
+        val missingImportedSoundCount: Int = 0
+    )
+
+    sealed interface BackupValidationResult {
+        data class Valid(val info: BackupPreviewInfo) : BackupValidationResult
+        data class Invalid(val reason: String) : BackupValidationResult
+    }
+
+    data class CloudRestoreResult(
+        val success: Boolean,
+        val fallbackSoundCount: Int = 0,
+        val errorMessage: String? = null
+    )
+
+    data class SanitizedSoundResult(
+        val sanitizedJson: String,
+        val fallbackCount: Int
+    )
+
+    suspend fun exportToJson(db: SoloSystemDatabase, pretty: Boolean = true): String {
         val root = JSONObject()
         root.put("backupVersion", BACKUP_VERSION)
         root.put("exportedAt", System.currentTimeMillis())
@@ -410,7 +466,191 @@ object BackupManager {
             }
         })
 
-        return root.toString(2)
+        return if (pretty) root.toString(2) else root.toString()
+    }
+
+    /**
+     * Lightweight validator and preview metadata parser for cloud backup JSON.
+     * Enforces supported backupVersion, valid top-level section types, and strictly rejects
+     * any restricted passcode or lock state fields in profile/player.
+     */
+    fun readBackupInfo(
+        jsonText: String,
+        availableImportedSoundIds: Set<String> = emptySet()
+    ): BackupValidationResult {
+        if (jsonText.isBlank()) {
+            return BackupValidationResult.Invalid("Backup data is empty.")
+        }
+        val trimmed = jsonText.trim()
+        if (!trimmed.startsWith("{")) {
+            return BackupValidationResult.Invalid("Backup data must be a valid JSON object.")
+        }
+
+        val root = try {
+            JSONObject(trimmed)
+        } catch (_: Exception) {
+            return BackupValidationResult.Invalid("Backup JSON could not be parsed.")
+        }
+
+        if (!root.has("backupVersion")) {
+            return BackupValidationResult.Invalid("Backup is missing required backupVersion field.")
+        }
+        val rawVersion = root.opt("backupVersion")
+        val version = when (rawVersion) {
+            is Int -> rawVersion
+            is Long -> if (rawVersion in Int.MIN_VALUE..Int.MAX_VALUE) rawVersion.toInt() else -1
+            else -> -1
+        }
+        if (version !in SUPPORTED_VERSIONS) {
+            return BackupValidationResult.Invalid("Unsupported backup version ($rawVersion).")
+        }
+
+        val hasProfile = root.has("profile")
+        val hasPlayer = root.has("player")
+        if (hasProfile && root.opt("profile") !is JSONObject) {
+            return BackupValidationResult.Invalid("Backup 'profile' section has an invalid format.")
+        }
+        if (hasPlayer && root.opt("player") !is JSONObject) {
+            return BackupValidationResult.Invalid("Backup 'player' section has an invalid format.")
+        }
+        val pObj = root.optJSONObject("profile") ?: root.optJSONObject("player")
+            ?: return BackupValidationResult.Invalid("Backup is missing profile data.")
+
+        val foundForbidden = FORBIDDEN_PROFILE_KEYS.firstOrNull { key ->
+            root.optJSONObject("profile")?.has(key) == true ||
+                root.optJSONObject("player")?.has(key) == true
+        }
+        if (foundForbidden != null) {
+            return BackupValidationResult.Invalid(
+                "Cloud restore blocked: backup contains restricted local security field ($foundForbidden)."
+            )
+        }
+
+        val exportedAtMs = if (root.has("exportedAt")) {
+            val rawExp = root.opt("exportedAt")
+            if (rawExp !is Number) {
+                return BackupValidationResult.Invalid("Backup 'exportedAt' timestamp has an invalid type.")
+            }
+            rawExp.toLong().coerceAtLeast(0L)
+        } else {
+            0L
+        }
+
+        val sectionCounts = linkedMapOf<String, Int>()
+        var totalRecords = 0
+        for (section in KNOWN_ARRAY_SECTIONS) {
+            if (!root.has(section) || root.isNull(section)) continue
+            val value = root.opt(section)
+            if (value !is JSONArray) {
+                return BackupValidationResult.Invalid("Backup section '$section' has an invalid type.")
+            }
+            sectionCounts[section] = value.length()
+            totalRecords += value.length()
+        }
+
+        val missingSoundCount = countMissingImportedSounds(root, availableImportedSoundIds)
+
+        return BackupValidationResult.Valid(
+            BackupPreviewInfo(
+                version = version,
+                exportedAtMs = exportedAtMs,
+                profileName = pObj.optString("name", "User").ifBlank { "User" },
+                sectionCounts = sectionCounts,
+                totalRecords = totalRecords,
+                charLength = jsonText.length,
+                utf8Bytes = jsonText.toByteArray(Charsets.UTF_8).size,
+                missingImportedSoundCount = missingSoundCount
+            )
+        )
+    }
+
+    /**
+     * Replaces references to imported:<id> sounds that do not exist on this device
+     * with safe built-in defaults so restored alarms/reminders always play cleanly.
+     */
+    fun sanitizeMissingImportedSounds(
+        jsonText: String,
+        availableImportedSoundIds: Set<String>
+    ): SanitizedSoundResult {
+        val root = JSONObject(jsonText)
+        var fallbackCount = 0
+
+        fun sanitizeArrayField(arrayKey: String, fieldKey: String, fallbackValue: String) {
+            val arr = root.optJSONArray(arrayKey) ?: return
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val current = obj.optString(fieldKey, "")
+                if (isMissingImportedSound(current, availableImportedSoundIds)) {
+                    obj.put(fieldKey, fallbackValue)
+                    fallbackCount++
+                }
+            }
+        }
+
+        sanitizeArrayField("alarms", "soundType", "SYSTEM_CHIME")
+        sanitizeArrayField("habits", "alarmSoundType", "SOFT_BELL")
+        sanitizeArrayField("trainingRoutines", "alarmSoundType", "SYSTEM_CHIME")
+        sanitizeArrayField("sleepSchedules", "bedtimeSoundType", "SOFT_BELL")
+        sanitizeArrayField("sleepSchedules", "wakeSoundType", "RISE_TONE")
+
+        return SanitizedSoundResult(
+            sanitizedJson = root.toString(),
+            fallbackCount = fallbackCount
+        )
+    }
+
+    private fun countMissingImportedSounds(
+        root: JSONObject,
+        availableImportedSoundIds: Set<String>
+    ): Int {
+        var count = 0
+        fun scan(arrayKey: String, fieldKey: String) {
+            val arr = root.optJSONArray(arrayKey) ?: return
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (isMissingImportedSound(obj.optString(fieldKey, ""), availableImportedSoundIds)) {
+                    count++
+                }
+            }
+        }
+        scan("alarms", "soundType")
+        scan("habits", "alarmSoundType")
+        scan("trainingRoutines", "alarmSoundType")
+        scan("sleepSchedules", "bedtimeSoundType")
+        scan("sleepSchedules", "wakeSoundType")
+        return count
+    }
+
+    private fun isMissingImportedSound(soundRef: String, availableIds: Set<String>): Boolean {
+        if (!soundRef.startsWith("imported:")) return false
+        val rawId = soundRef.removePrefix("imported:")
+        return rawId.isBlank() || !availableIds.contains(rawId)
+    }
+
+    /**
+     * Validates and restores a cloud backup snapshot without altering manual JSON import behavior.
+     * Rejects forbidden passcode fields and safely falls back missing imported sound references.
+     */
+    suspend fun importFromCloudJson(
+        db: SoloSystemDatabase,
+        jsonText: String,
+        availableImportedSoundIds: Set<String>
+    ): CloudRestoreResult {
+        val validation = readBackupInfo(jsonText, availableImportedSoundIds)
+        if (validation is BackupValidationResult.Invalid) {
+            return CloudRestoreResult(success = false, errorMessage = validation.reason)
+        }
+        val sanitized = try {
+            sanitizeMissingImportedSounds(jsonText, availableImportedSoundIds)
+        } catch (_: Exception) {
+            return CloudRestoreResult(success = false, errorMessage = "Failed to prepare cloud backup for restore.")
+        }
+        val imported = importFromJson(db, sanitized.sanitizedJson)
+        return if (imported) {
+            CloudRestoreResult(success = true, fallbackSoundCount = sanitized.fallbackCount)
+        } else {
+            CloudRestoreResult(success = false, errorMessage = "Could not restore backup data. Local data was kept unchanged.")
+        }
     }
 
     suspend fun importFromJson(db: SoloSystemDatabase, jsonText: String): Boolean {

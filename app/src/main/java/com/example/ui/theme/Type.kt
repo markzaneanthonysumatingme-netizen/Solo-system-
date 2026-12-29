@@ -111,7 +111,7 @@ val SystemTypography = Typography(
     bodyMedium = TextStyle(
         fontFamily = PlusJakartaFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.5.sp,
+        fontSize = 14.sp,
         lineHeight = 20.sp
     ),
     bodySmall = TextStyle(
@@ -123,23 +123,23 @@ val SystemTypography = Typography(
     labelLarge = TextStyle(
         fontFamily = PlusJakartaFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.1.sp
+        fontSize = 12.5.sp,
+        lineHeight = 17.sp,
+        letterSpacing = 0.08.sp
     ),
     labelMedium = TextStyle(
         fontFamily = PlusJakartaFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
+        fontSize = 11.5.sp,
         lineHeight = 15.sp,
-        letterSpacing = 0.15.sp
+        letterSpacing = 0.12.sp
     ),
     labelSmall = TextStyle(
         fontFamily = PlusJakartaFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 10.sp,
-        lineHeight = 13.sp,
-        letterSpacing = 0.18.sp,
+        fontSize = 10.5.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.12.sp,
         fontFeatureSettings = "tnum"
     )
 )

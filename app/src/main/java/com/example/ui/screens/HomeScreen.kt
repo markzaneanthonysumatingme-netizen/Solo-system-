@@ -267,9 +267,10 @@ fun HomeScreen(
                     color = glassFillColor(),
                     border = glassBorderStroke(),
                     modifier = Modifier.shadow(
-                        elevation = 8.dp,
+                        elevation = 5.dp,
                         shape = CircleShape,
-                        ambientColor = if (palette.isDark) Color.Black.copy(alpha = 0.4f) else palette.primary.copy(alpha = 0.12f)
+                        ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.32f else 0.06f),
+                        spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.32f else 0.06f)
                     )
                 ) {
                     IconButton(

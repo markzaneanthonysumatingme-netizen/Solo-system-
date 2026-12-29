@@ -62,6 +62,7 @@ import com.example.ui.components.GlassDialogSurface
 import com.example.ui.components.MinimalCard
 import com.example.ui.components.MinimalChip
 import com.example.ui.components.MinimalTopBar
+import com.example.ui.components.glassOutlinedFieldColors
 import com.example.ui.theme.AppColors
 import com.example.util.DateTimeUtils
 
@@ -192,6 +193,8 @@ fun PersonalGoalsScreen(
                                         onValueChange = { milestoneDraftText = it },
                                         placeholder = { Text("New milestone") },
                                         singleLine = true,
+                                        shape = RoundedCornerShape(16.dp),
+                                        colors = glassOutlinedFieldColors(),
                                         modifier = Modifier.weight(1f)
                                     )
                                     Button(
@@ -270,8 +273,8 @@ private fun GoalEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(if (initial == null) "New Personal Goal" else "Edit Goal", style = MaterialTheme.typography.titleLarge, color = AppColors.textPrimary)
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Goal title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description (optional)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Goal title") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description (optional)") }, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
 
                 Text("Tracking Mode", style = MaterialTheme.typography.labelLarge, color = AppColors.textSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -288,6 +291,8 @@ private fun GoalEditorDialog(
                             label = { Text("Current") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = glassOutlinedFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
@@ -296,11 +301,13 @@ private fun GoalEditorDialog(
                             label = { Text("Target") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = glassOutlinedFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
                     }
                     if (progressType == "MEASURE") {
-                        OutlinedTextField(value = unitLabel, onValueChange = { unitLabel = it }, label = { Text("Unit (e.g. books, km)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = unitLabel, onValueChange = { unitLabel = it }, label = { Text("Unit (e.g. books, km)") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
                     }
                 }
 

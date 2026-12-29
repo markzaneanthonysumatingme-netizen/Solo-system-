@@ -72,6 +72,7 @@ import com.example.ui.components.MinimalCard
 import com.example.ui.components.MinimalChip
 import com.example.ui.components.PastelBadgePill
 import com.example.ui.components.TimeSelectorField
+import com.example.ui.components.glassOutlinedFieldColors
 import com.example.ui.theme.AppColors
 import com.example.util.DateTimeUtils
 
@@ -430,9 +431,9 @@ private fun HabitEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(if (initial == null) "New Habit" else "Edit Habit", style = MaterialTheme.typography.titleLarge, color = AppColors.textPrimary)
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Habit name") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("habit_name_input"))
-                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Notes (optional)") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Habit name") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth().testTag("habit_name_input"))
+                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Notes (optional)") }, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MinimalChip("Build", habitType == "BUILD", { habitType = "BUILD" }, Modifier.weight(1f))
@@ -453,6 +454,8 @@ private fun HabitEditorDialog(
                             label = { Text("Target") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = glassOutlinedFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
@@ -460,6 +463,8 @@ private fun HabitEditorDialog(
                             onValueChange = { unitLabel = it },
                             label = { Text("Unit") },
                             singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = glassOutlinedFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
                     }

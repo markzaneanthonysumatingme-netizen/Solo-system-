@@ -72,6 +72,7 @@ import com.example.ui.components.MinimalChip
 import com.example.ui.components.MinimalTopBar
 import com.example.ui.components.TimeRangeSelectorRow
 import com.example.ui.components.TimeSelectorField
+import com.example.ui.components.glassOutlinedFieldColors
 import com.example.ui.theme.AppColors
 import com.example.util.DateTimeUtils
 
@@ -342,6 +343,8 @@ fun AccountSecurityScreen(
                             label = { Text("Current passcode") },
                             visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = glassOutlinedFieldColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(8.dp))
@@ -352,6 +355,8 @@ fun AccountSecurityScreen(
                         label = { Text("New passcode (min 4 characters)") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = glassOutlinedFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(12.dp))

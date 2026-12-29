@@ -67,6 +67,7 @@ import com.example.ui.components.GlassDialogSurface
 import com.example.ui.components.MinimalCard
 import com.example.ui.components.MinimalChip
 import com.example.ui.components.TimeRangeSelectorRow
+import com.example.ui.components.glassOutlinedFieldColors
 import com.example.data.repository.SoundInteractionType
 import com.example.ui.theme.AppColors
 import com.example.ui.viewmodel.SecondaryScreen
@@ -395,9 +396,9 @@ fun PlannerEventDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(if (initial == null) "New Event" else "Edit Event", style = MaterialTheme.typography.titleLarge, color = AppColors.textPrimary)
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description (optional)") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description (optional)") }, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(onClick = { epochDay -= 1 }, modifier = Modifier.heightIn(min = 48.dp)) { Text("−1d") }

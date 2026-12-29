@@ -94,6 +94,7 @@ import com.example.ui.components.glassSpecularSheen
 import com.example.ui.screens.AccountSecurityScreen
 import com.example.ui.screens.AlarmsScreen
 import com.example.ui.screens.AppearanceSettingsScreen
+import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.CountdownsScreen
 import com.example.ui.screens.GeneralSettingsScreen
@@ -142,6 +143,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val context = LocalContext.current
             val isInitialized by viewModel.isInitialized.collectAsStateWithLifecycle()
+            val isAuthChecked by viewModel.isAuthChecked.collectAsStateWithLifecycle()
+            val authUiState by viewModel.authUiState.collectAsStateWithLifecycle()
+            val isGuestSession by viewModel.isGuestSession.collectAsStateWithLifecycle()
             val profile by viewModel.profile.collectAsStateWithLifecycle()
             val customThemes by viewModel.customThemes.collectAsStateWithLifecycle()
             val glassConfig by viewModel.glassConfig.collectAsStateWithLifecycle()
@@ -212,7 +216,15 @@ class MainActivity : ComponentActivity() {
             ) {
                 CompositionLocalProvider(LocalUse24HourFormat provides resolvedUse24Hour) {
                     when {
-                        !isInitialized || profile == null -> LaunchSplashScreen()
+                        !isInitialized || !isAuthChecked || profile == null -> LaunchSplashScreen()
+                        authUiState.account == null && !isGuestSession -> {
+                            AuthScreen(
+                                authState = authUiState,
+                                onContinueWithGoogle = viewModel::signInWithGoogle,
+                                onContinueWithoutAccount = viewModel::continueWithoutAccount,
+                                onDismissMessage = viewModel::clearAuthMessages
+                            )
+                        }
                         activeProfile.passcodeEnabled && activeProfile.isSessionLocked -> {
                             PasscodeLockScreen(
                                 displayName = activeProfile.name,
@@ -255,6 +267,8 @@ private fun SystemAppShell(
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val secondaryScreen by viewModel.secondaryScreen.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
+    val authUiState by viewModel.authUiState.collectAsStateWithLifecycle()
+    val cloudBackupState by viewModel.cloudBackupState.collectAsStateWithLifecycle()
     val customThemes by viewModel.customThemes.collectAsStateWithLifecycle()
     val habits by viewModel.habits.collectAsStateWithLifecycle()
     val habitLogs by viewModel.habitLogs.collectAsStateWithLifecycle()
@@ -627,9 +641,22 @@ private fun SystemAppShell(
                                     )
                                     AppTab.PROFILE -> ProfileScreen(
                                         profile = profile,
+                                        authState = authUiState,
+                                        cloudBackupState = cloudBackupState,
                                         unreadNotifications = notifications.count { !it.isRead },
                                         onEditProfile = viewModel::updateProfileInfo,
                                         onChangeAvatar = { showAvatarPicker = true },
+                                        onGoogleSignIn = viewModel::signInWithGoogle,
+                                        onGoogleSignOut = viewModel::signOutGoogle,
+                                        onClearAuthMessages = viewModel::clearAuthMessages,
+                                        onLoadCloudStatusIfNeeded = { viewModel.refreshCloudBackupStatus(force = false) },
+                                        onRefreshCloudBackup = { viewModel.refreshCloudBackupStatus(force = true) },
+                                        onUploadCloudBackup = viewModel::uploadCloudBackup,
+                                        onPrepareCloudRestore = viewModel::prepareCloudRestore,
+                                        onConfirmCloudRestore = viewModel::confirmCloudRestore,
+                                        onCancelCloudRestore = viewModel::cancelCloudRestore,
+                                        onDeleteCloudBackup = viewModel::deleteCloudBackup,
+                                        onClearCloudMessages = viewModel::clearCloudBackupMessages,
                                         onOpenSecondary = viewModel::openSecondary,
                                         onExportBackup = { exportLauncher.launch("the_system_4_backup.json") },
                                         onImportBackup = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
@@ -697,10 +724,10 @@ private fun FloatingPastelSidebar(
             .width(210.dp)
             .fillMaxHeight()
             .shadow(
-                elevation = if (palette.isDark) 14.dp else 12.dp,
+                elevation = if (palette.isDark) 10.dp else 9.dp,
                 shape = shape,
-                ambientColor = if (palette.isDark) Color.Black.copy(alpha = 0.45f) else palette.primary.copy(alpha = 0.16f),
-                spotColor = if (palette.isDark) Color.Black.copy(alpha = 0.45f) else palette.primary.copy(alpha = 0.18f)
+                ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.36f else 0.08f),
+                spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.36f else 0.08f)
             )
     ) {
         Column(

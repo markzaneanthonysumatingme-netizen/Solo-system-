@@ -114,10 +114,10 @@ fun FluidFloatingBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .shadow(
-                    elevation = if (palette.isDark) 16.dp else 14.dp,
+                    elevation = if (palette.isDark) 12.dp else 10.dp,
                     shape = dockShape,
-                    ambientColor = if (palette.isDark) Color.Black.copy(alpha = 0.50f) else palette.primary.copy(alpha = 0.14f),
-                    spotColor = if (palette.isDark) Color.Black.copy(alpha = 0.50f) else palette.primary.copy(alpha = 0.18f)
+                    ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.40f else 0.08f),
+                    spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.40f else 0.08f)
                 )
         ) {
             BoxWithConstraints(
@@ -138,21 +138,31 @@ fun FluidFloatingBottomBar(
                 }
 
                 // Single continuous sliding frosted pill indicator
-                Box(
+                Surface(
+                    color = Color.Transparent,
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(
+                        width = 0.8.dp,
+                        color = palette.primary.copy(alpha = if (palette.isDark) 0.36f else 0.24f)
+                    ),
                     modifier = Modifier
                         .offset { IntOffset(pillLeftPx.roundToInt(), 0) }
                         .width(pillWidthDp)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    palette.primary.copy(alpha = if (palette.isDark) 0.28f else 0.18f),
-                                    palette.primary.copy(alpha = if (palette.isDark) 0.14f else 0.10f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        palette.primary.copy(alpha = if (palette.isDark) 0.24f else 0.15f),
+                                        palette.primary.copy(alpha = if (palette.isDark) 0.11f else 0.07f)
+                                    )
                                 )
                             )
-                        )
-                )
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxSize(),
@@ -164,7 +174,7 @@ fun FluidFloatingBottomBar(
                         val interactionSource = remember { MutableInteractionSource() }
 
                         val contentColor by animateColorAsState(
-                            targetValue = if (isSelected) palette.primary else palette.textMuted,
+                            targetValue = if (isSelected) palette.primary else palette.textSecondary,
                             animationSpec = tween(
                                 durationMillis = if (reducedMotion) 0 else FluidMotion.SMALL_INTERACTION_MS,
                                 easing = FluidMotion.smoothEasing
@@ -172,7 +182,7 @@ fun FluidFloatingBottomBar(
                             label = "nav_tint_${tab.name}"
                         )
                         val iconScale by animateFloatAsState(
-                            targetValue = if (isSelected && !reducedMotion) 1.06f else 1f,
+                            targetValue = if (isSelected && !reducedMotion) 1.05f else 1f,
                             animationSpec = if (reducedMotion) tween(0) else FluidMotion.snappySpring,
                             label = "nav_scale_${tab.name}"
                         )

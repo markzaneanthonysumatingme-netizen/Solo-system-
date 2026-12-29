@@ -123,7 +123,7 @@ fun ActiveWorkoutScreen(
         val now = System.currentTimeMillis()
         val summaries = session.exercises.mapIndexed { i, ex ->
             val st = session.states.getOrNull(i)
-            val mark = if (st?.isCompleted == true) "✓" else "○"
+            val mark = if (st?.isCompleted == true) "Done:" else "Pending:"
             val detail = when {
                 ex.trackingType.isStrength -> "${st?.completedSets ?: 0}/${ex.sets.size} sets · ${st?.completedReps ?: 0} reps"
                 ex.trackingType == TrackingType.CARDIO_DISTANCE -> "${(ex.sets.firstOrNull()?.durationSec ?: 60) / 60}m · ${ex.sets.firstOrNull()?.distanceKm ?: 0f} km"
@@ -273,13 +273,13 @@ fun ActiveWorkoutScreen(
                             if (currentEx.isLeftRight) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     MinimalChip(
-                                        if (currentState.leftDone) "Left ✓" else "Left Side",
+                                        if (currentState.leftDone) "Left Done" else "Left Side",
                                         currentState.side == "LEFT" || currentState.side == "BOTH",
                                         { updateCurrentState { it.copy(side = "LEFT") } },
                                         Modifier.weight(1f)
                                     )
                                     MinimalChip(
-                                        if (currentState.rightDone) "Right ✓" else "Right Side",
+                                        if (currentState.rightDone) "Right Done" else "Right Side",
                                         currentState.side == "RIGHT",
                                         { updateCurrentState { it.copy(side = "RIGHT") } },
                                         Modifier.weight(1f)

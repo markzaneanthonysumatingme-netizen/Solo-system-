@@ -45,6 +45,7 @@ import com.example.ui.components.CurrencyPickerDialog
 import com.example.ui.components.GlassDialogSurface
 import com.example.ui.components.MinimalChip
 import com.example.ui.components.glassFillColor
+import com.example.ui.components.glassOutlinedFieldColors
 import com.example.ui.theme.AppColors
 import com.example.util.CurrencyUtils
 import com.example.util.DateTimeUtils
@@ -74,8 +75,8 @@ fun WalletEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(if (initial == null) "New Wallet" else "Edit Wallet", style = MaterialTheme.typography.titleLarge, color = AppColors.textPrimary)
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Wallet name (e.g. Cash, Savings)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description (optional)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Wallet name (e.g. Cash, Savings)") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description (optional)") }, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
 
                 OutlinedButton(
                     onClick = { if (!hasTransactions) showPicker = true },
@@ -96,6 +97,8 @@ fun WalletEditorDialog(
                     label = { Text("Starting balance ($currencyCode)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = glassOutlinedFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -171,9 +174,11 @@ fun WalletTransactionDialog(
                     label = { Text("Amount (${wallet.currencyCode})") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = glassOutlinedFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description / note") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description / note") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
 
                 Text("Category", style = MaterialTheme.typography.labelLarge, color = AppColors.textSecondary)
                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -187,6 +192,8 @@ fun WalletTransactionDialog(
                         onValueChange = { newCategory = it },
                         placeholder = { Text("Add custom category") },
                         singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = glassOutlinedFieldColors(),
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedButton(
@@ -294,6 +301,8 @@ fun WalletTransferDialog(
                     label = { Text("Amount (${fromWallet.currencyCode})") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = glassOutlinedFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -304,6 +313,8 @@ fun WalletTransferDialog(
                         label = { Text("Rate: 1 ${fromWallet.currencyCode} = ? ${toWallet.currencyCode}") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = glassOutlinedFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (matchingSavedRate != null) {
@@ -326,7 +337,7 @@ fun WalletTransferDialog(
                     }
                 }
 
-                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Note (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Note (optional)") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel", color = AppColors.textSecondary) }
@@ -378,6 +389,8 @@ fun ExchangeRatesDialog(
                     label = { Text("1 $fromCode = ? $toCode") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = glassOutlinedFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Button(

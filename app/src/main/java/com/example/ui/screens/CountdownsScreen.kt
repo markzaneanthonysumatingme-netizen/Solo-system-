@@ -63,6 +63,7 @@ import com.example.data.model.CountdownEntity
 import com.example.ui.components.CircularClockTimePickerDialog
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyState
+import com.example.ui.components.glassOutlinedFieldColors
 import com.example.ui.components.GlassDialogSurface
 import com.example.ui.components.LocalUse24HourFormat
 import com.example.ui.components.MinimalCard
@@ -311,8 +312,8 @@ private fun CountdownEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(if (initial == null) "New Countdown" else "Edit Countdown", style = MaterialTheme.typography.titleLarge, color = AppColors.textPrimary)
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description (optional)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description (optional)") }, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
 
                 Text("Category", style = MaterialTheme.typography.labelLarge, color = AppColors.textSecondary)
                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

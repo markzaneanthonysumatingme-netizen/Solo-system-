@@ -244,18 +244,23 @@ fun WalletScreen(
                                 }
                             }
                             Spacer(Modifier.height(12.dp))
-                            val onAccentPill = if (AppColors.isDark) androidx.compose.ui.graphics.Color(0xFF0A0F14) else androidx.compose.ui.graphics.Color.White
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = { txDialogType = "INCOME" },
                                     shape = RoundedCornerShape(50),
-                                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.inkMint, contentColor = onAccentPill),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AppColors.inkMint,
+                                        contentColor = com.example.ui.theme.contrastingContentColor(AppColors.inkMint)
+                                    ),
                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                 ) { Text("Income") }
                                 Button(
                                     onClick = { txDialogType = "EXPENSE" },
                                     shape = RoundedCornerShape(50),
-                                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.inkPink, contentColor = onAccentPill),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AppColors.inkPink,
+                                        contentColor = com.example.ui.theme.contrastingContentColor(AppColors.inkPink)
+                                    ),
                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                                 ) { Text("Expense") }
                                 OutlinedButton(

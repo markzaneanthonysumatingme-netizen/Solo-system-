@@ -78,7 +78,7 @@ fun AmbientGlassBackdrop(modifier: Modifier = Modifier) {
         p
     } else 0f
 
-    val blurDp = (glass.blurIntensity * 68f).coerceIn(18f, 84f).dp
+    val blurDp = (glass.blurIntensity * 56f).coerceIn(14f, 64f).dp
     val isDark = palette.isDark
 
     Box(
@@ -88,26 +88,27 @@ fun AmbientGlassBackdrop(modifier: Modifier = Modifier) {
                 Brush.verticalGradient(
                     colors = if (isDark) {
                         listOf(
-                            lerp(palette.bgTop, Color(0xFF0A0F1B), 0.25f),
+                            lerp(palette.bgTop, palette.primary, 0.035f),
                             palette.bgBottom,
-                            lerp(palette.bgBottom, Color(0xFF07090F), 0.35f)
+                            lerp(palette.bgBottom, Color.Black, 0.18f)
                         )
                     } else {
                         listOf(
-                            lerp(palette.bgTop, Color(0xFFF6F8FC), 0.45f),
+                            lerp(palette.bgTop, palette.primary, 0.03f),
                             palette.bgBottom,
-                            lerp(palette.bgBottom, Color(0xFFECEFF7), 0.50f)
+                            lerp(palette.bgBottom, palette.secondaryBg, 0.65f)
                         )
                     }
                 )
             )
     ) {
         if (glass.ambientLightingEnabled) {
-            // Soft blurred ambient orbs so frosted cards catch delicate accent lighting
-            val orb1Color = if (isDark) palette.primary.copy(alpha = 0.24f) else palette.primary.copy(alpha = 0.20f)
-            val orb2Color = if (isDark) Color(0xFF7C5CFA).copy(alpha = 0.20f) else Color(0xFF9F8CFF).copy(alpha = 0.18f)
-            val orb3Color = if (isDark) Color(0xFF22D3EE).copy(alpha = 0.12f) else Color(0xFF81C7F5).copy(alpha = 0.18f)
-            val orb4Color = if (isDark) lerp(palette.primary, Color(0xFFEC4899), 0.45f).copy(alpha = 0.10f) else Color(0xFFF5B7D6).copy(alpha = 0.15f)
+            // Subtle accent-harmonized ambient washes behind frosted-glass panels (never distracting neon)
+            val orb1Color = palette.primary.copy(alpha = if (isDark) 0.16f else 0.12f)
+            val orb2Color = lerp(palette.primary, palette.secondary, 0.55f)
+                .copy(alpha = if (isDark) 0.11f else 0.09f)
+            val orb3Color = lerp(palette.bgTop, palette.inkSky, if (isDark) 0.45f else 0.35f)
+                .copy(alpha = if (isDark) 0.08f else 0.09f)
 
             Canvas(
                 modifier = Modifier
@@ -119,44 +120,35 @@ fun AmbientGlassBackdrop(modifier: Modifier = Modifier) {
             ) {
                 val w = size.width
                 val h = size.height
-                val dx = sin(driftPhase) * (w * 0.045f)
-                val dy = cos(driftPhase) * (h * 0.03f)
+                val dx = sin(driftPhase) * (w * 0.035f)
+                val dy = cos(driftPhase) * (h * 0.022f)
 
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(orb1Color, Color.Transparent),
-                        center = Offset(w * 0.18f + dx, h * 0.14f + dy),
-                        radius = w * 0.72f
+                        center = Offset(w * 0.16f + dx, h * 0.12f + dy),
+                        radius = w * 0.78f
                     ),
-                    radius = w * 0.72f,
-                    center = Offset(w * 0.18f + dx, h * 0.14f + dy)
+                    radius = w * 0.78f,
+                    center = Offset(w * 0.16f + dx, h * 0.12f + dy)
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(orb2Color, Color.Transparent),
-                        center = Offset(w * 0.88f - dx, h * 0.34f - dy),
-                        radius = w * 0.68f
+                        center = Offset(w * 0.88f - dx, h * 0.38f - dy),
+                        radius = w * 0.72f
                     ),
-                    radius = w * 0.68f,
-                    center = Offset(w * 0.88f - dx, h * 0.34f - dy)
+                    radius = w * 0.72f,
+                    center = Offset(w * 0.88f - dx, h * 0.38f - dy)
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(orb3Color, Color.Transparent),
-                        center = Offset(w * 0.24f - dx * 0.7f, h * 0.74f + dy),
-                        radius = w * 0.65f
+                        center = Offset(w * 0.32f - dx * 0.6f, h * 0.82f + dy * 0.6f),
+                        radius = w * 0.70f
                     ),
-                    radius = w * 0.65f,
-                    center = Offset(w * 0.24f - dx * 0.7f, h * 0.74f + dy)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(orb4Color, Color.Transparent),
-                        center = Offset(w * 0.82f + dx * 0.6f, h * 0.88f - dy * 0.7f),
-                        radius = w * 0.56f
-                    ),
-                    radius = w * 0.56f,
-                    center = Offset(w * 0.82f + dx * 0.6f, h * 0.88f - dy * 0.7f)
+                    radius = w * 0.70f,
+                    center = Offset(w * 0.32f - dx * 0.6f, h * 0.82f + dy * 0.6f)
                 )
             }
         }
@@ -176,16 +168,16 @@ fun glassBorderStroke(
     return when (borderStyle) {
         CardBorderStyle.MINIMAL -> null
         CardBorderStyle.HAIRLINE -> BorderStroke(
-            width = 0.85.dp,
-            color = if (isDark) Color.White.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.68f)
+            width = 0.8.dp,
+            color = if (isDark) Color.White.copy(alpha = 0.10f) else palette.borderSubtle.copy(alpha = 0.72f)
         )
         CardBorderStyle.SPECULAR -> {
-            val topLeft = accentTint?.copy(alpha = if (isDark) 0.42f else 0.55f)
-                ?: if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.88f)
-            val mid = if (isDark) Color.White.copy(alpha = 0.08f) else palette.borderSubtle.copy(alpha = 0.52f)
-            val bottomRight = if (isDark) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.28f)
+            val topLeft = accentTint?.copy(alpha = if (isDark) 0.38f else 0.48f)
+                ?: if (isDark) Color.White.copy(alpha = 0.19f) else Color.White.copy(alpha = 0.90f)
+            val mid = if (isDark) Color.White.copy(alpha = 0.07f) else palette.borderSubtle.copy(alpha = 0.58f)
+            val bottomRight = if (isDark) Color.White.copy(alpha = 0.035f) else palette.borderSubtle.copy(alpha = 0.36f)
             BorderStroke(
-                width = 1.dp,
+                width = 0.9.dp,
                 brush = Brush.linearGradient(colors = listOf(topLeft, mid, bottomRight))
             )
         }
@@ -211,9 +203,9 @@ fun glassFillColor(
     val tintBase = if (palette.glassStyle == GlassSurfaceStyle.SOLID) {
         baseColor
     } else if (palette.isDark) {
-        lerp(baseColor, Color(0xFF1E2433), 0.22f)
+        lerp(baseColor, palette.panelBgElevated, 0.38f)
     } else {
-        lerp(baseColor, Color.White, 0.42f)
+        lerp(baseColor, Color.White, 0.48f)
     }
     return tintBase.copy(alpha = alpha)
 }
@@ -256,11 +248,17 @@ fun GlassSurfaceCard(
     val glass = AppGlass
     val fill = glassFillColor(baseColor = containerColor)
     val border = glassBorderStroke(accentTint = accentBorderTint)
-    val shadowDp = if (palette.isDark) (glass.blurIntensity * 12f).dp else (glass.blurIntensity * 14f).dp
-    val shadowColor = if (palette.isDark) {
-        Color.Black.copy(alpha = 0.42f)
+    val shadowDp = if (palette.glassStyle == GlassSurfaceStyle.SOLID) {
+        if (palette.isDark) 2.dp else 3.dp
+    } else if (palette.isDark) {
+        (glass.blurIntensity * 10f).dp
     } else {
-        palette.primary.copy(alpha = 0.11f)
+        (glass.blurIntensity * 11f).dp
+    }
+    val shadowColor = if (palette.isDark) {
+        Color.Black.copy(alpha = 0.34f)
+    } else {
+        Color.Black.copy(alpha = 0.06f)
     }
 
     val surfaceModifier = modifier
@@ -411,12 +409,26 @@ fun GlassPillBadge(
  */
 @Composable
 fun glassOutlinedFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = glassFillColor(isDock = true),
-    unfocusedContainerColor = glassFillColor(),
-    focusedBorderColor = AppColors.primary.copy(alpha = 0.85f),
-    unfocusedBorderColor = if (AppColors.isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.72f),
+    focusedContainerColor = glassFillColor(baseColor = AppColors.panelBgElevated, isDock = true),
+    unfocusedContainerColor = glassFillColor(baseColor = AppColors.secondaryBg),
+    disabledContainerColor = AppColors.secondaryBg.copy(alpha = 0.45f),
+    errorContainerColor = AppColors.danger.copy(alpha = if (AppColors.isDark) 0.10f else 0.06f),
+    focusedBorderColor = AppColors.primary.copy(alpha = 0.88f),
+    unfocusedBorderColor = if (AppColors.isDark) Color.White.copy(alpha = 0.13f) else AppColors.borderSubtle.copy(alpha = 0.90f),
+    disabledBorderColor = AppColors.borderSubtle.copy(alpha = 0.45f),
+    errorBorderColor = AppColors.danger.copy(alpha = 0.85f),
+    focusedLabelColor = AppColors.primary,
+    unfocusedLabelColor = AppColors.textSecondary,
+    disabledLabelColor = AppColors.textMuted,
+    errorLabelColor = AppColors.danger,
     focusedTextColor = AppColors.textPrimary,
     unfocusedTextColor = AppColors.textPrimary,
+    disabledTextColor = AppColors.textMuted,
     focusedPlaceholderColor = AppColors.textMuted,
-    unfocusedPlaceholderColor = AppColors.textMuted
+    unfocusedPlaceholderColor = AppColors.textMuted,
+    focusedLeadingIconColor = AppColors.primary,
+    unfocusedLeadingIconColor = AppColors.textMuted,
+    focusedTrailingIconColor = AppColors.textSecondary,
+    unfocusedTrailingIconColor = AppColors.textMuted,
+    cursorColor = AppColors.primary
 )

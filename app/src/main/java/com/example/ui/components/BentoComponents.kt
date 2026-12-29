@@ -123,24 +123,24 @@ fun PastelHeroBanner(
         Box(modifier = Modifier.fillMaxWidth()) {
             // Restrained ambient accent light halo tucked softly on the right edge
             Canvas(modifier = Modifier.matchParentSize()) {
-                val glowColor = palette.primary.copy(alpha = if (palette.isDark) 0.22f else 0.16f)
-                val secondGlow = Color(0xFF7C5CFA).copy(alpha = if (palette.isDark) 0.16f else 0.11f)
+                val glowColor = palette.primary.copy(alpha = if (palette.isDark) 0.16f else 0.11f)
+                val secondGlow = palette.secondary.copy(alpha = if (palette.isDark) 0.10f else 0.08f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(glowColor, Color.Transparent),
                         center = Offset(size.width * 0.90f, size.height * 0.18f),
-                        radius = size.maxDimension * 0.52f
+                        radius = size.maxDimension * 0.50f
                     ),
-                    radius = size.maxDimension * 0.52f,
+                    radius = size.maxDimension * 0.50f,
                     center = Offset(size.width * 0.90f, size.height * 0.18f)
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(secondGlow, Color.Transparent),
                         center = Offset(size.width * 0.14f, size.height * 0.96f),
-                        radius = size.maxDimension * 0.40f
+                        radius = size.maxDimension * 0.38f
                     ),
-                    radius = size.maxDimension * 0.40f,
+                    radius = size.maxDimension * 0.38f,
                     center = Offset(size.width * 0.14f, size.height * 0.96f)
                 )
             }

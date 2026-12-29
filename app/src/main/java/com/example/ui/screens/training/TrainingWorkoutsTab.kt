@@ -478,7 +478,7 @@ private fun CustomExerciseCreatorDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("New Custom Exercise", style = MaterialTheme.typography.titleLarge, color = AppColors.textPrimary)
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Exercise name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Exercise name") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
                 Text("Category", style = MaterialTheme.typography.labelLarge, color = AppColors.textSecondary)
                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TrainingCategory.entries.forEach { c ->
@@ -494,7 +494,7 @@ private fun CustomExerciseCreatorDialog(
                         MinimalChip(t.label, tracking == t, { tracking = t })
                     }
                 }
-                OutlinedTextField(value = muscle, onValueChange = { muscle = it }, label = { Text("Muscle / Movement group") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = muscle, onValueChange = { muscle = it }, label = { Text("Muscle / Movement group") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
                 Text("Equipment", style = MaterialTheme.typography.labelLarge, color = AppColors.textSecondary)
                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OptionalPresets.equipments.take(8).forEach { eq ->
@@ -517,7 +517,7 @@ private fun CustomExerciseCreatorDialog(
                     Text("Left & Right Side", style = MaterialTheme.typography.bodyMedium, color = AppColors.textPrimary)
                     Switch(checked = isLeftRight, onCheckedChange = { isLeftRight = it })
                 }
-                OutlinedTextField(value = instructions, onValueChange = { instructions = it }, label = { Text("Instructions (optional)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = instructions, onValueChange = { instructions = it }, label = { Text("Instructions (optional)") }, shape = RoundedCornerShape(16.dp), colors = glassOutlinedFieldColors(), modifier = Modifier.fillMaxWidth())
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel", color = AppColors.textSecondary) }
                     Button(

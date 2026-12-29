@@ -66,29 +66,29 @@ enum class CardBorderStyle(
 
 @Immutable
 data class GlassAppearanceConfig(
-    val glassOpacity: Float = 0.62f,
-    val blurIntensity: Float = 0.68f,
+    val glassOpacity: Float = 0.68f,
+    val blurIntensity: Float = 0.64f,
     val ambientLightingEnabled: Boolean = true,
     val cardBorderStyle: CardBorderStyle = CardBorderStyle.SPECULAR
 ) {
     fun effectiveCardAlpha(style: GlassSurfaceStyle, isDark: Boolean): Float {
         val base = when (style) {
-            GlassSurfaceStyle.SOLID -> if (isDark) 0.94f else 0.96f
-            GlassSurfaceStyle.FROSTED -> glassOpacity.coerceIn(0.28f, 0.92f)
-            GlassSurfaceStyle.CLEAR -> (glassOpacity * 0.62f).coerceIn(0.18f, 0.62f)
+            GlassSurfaceStyle.SOLID -> if (isDark) 0.96f else 0.98f
+            GlassSurfaceStyle.FROSTED -> glassOpacity.coerceIn(0.42f, 0.94f)
+            GlassSurfaceStyle.CLEAR -> (glassOpacity * 0.68f).coerceIn(0.28f, 0.68f)
         }
-        return if (isDark) base else (base + 0.14f).coerceAtMost(0.95f)
+        return if (isDark) base else (base + 0.14f).coerceAtMost(0.96f)
     }
 
     fun effectiveDockAlpha(style: GlassSurfaceStyle, isDark: Boolean): Float {
         return when (style) {
-            GlassSurfaceStyle.SOLID -> if (isDark) 0.96f else 0.98f
-            GlassSurfaceStyle.FROSTED -> (glassOpacity + 0.14f).coerceIn(0.48f, 0.92f)
-            GlassSurfaceStyle.CLEAR -> (glassOpacity * 0.78f).coerceIn(0.32f, 0.76f)
+            GlassSurfaceStyle.SOLID -> if (isDark) 0.98f else 0.99f
+            GlassSurfaceStyle.FROSTED -> (glassOpacity + 0.14f).coerceIn(0.62f, 0.94f)
+            GlassSurfaceStyle.CLEAR -> (glassOpacity * 0.80f).coerceIn(0.42f, 0.78f)
         }
     }
 
-    fun effectiveDialogAlpha(isDark: Boolean): Float = if (isDark) 0.86f else 0.92f
+    fun effectiveDialogAlpha(isDark: Boolean): Float = if (isDark) 0.92f else 0.96f
 }
 
 enum class AccentPreset(
@@ -532,7 +532,7 @@ fun buildSystemPalette(
     customAccentArgb: Long = 0xFF3B82F6L,
     backgroundPreset: BackgroundPreset = BackgroundPreset.DEEP_CHARCOAL,
     lightBackgroundPreset: LightBackgroundPreset = LightBackgroundPreset.SOFT_WHITE,
-    glassStyle: GlassSurfaceStyle = GlassSurfaceStyle.SOLID,
+    glassStyle: GlassSurfaceStyle = GlassSurfaceStyle.FROSTED,
     systemIsDark: Boolean = true,
     scheduledLightActive: Boolean = false,
     customTokens: CustomThemeTokens? = null
@@ -559,7 +559,7 @@ fun buildSystemPalette(
         val control = longToColor(customTokens.interactiveControl)
         val dark = customTokens.isDark()
         val elevated = if (dark) lerp(surface, Color.White, 0.05f) else lerp(surface, Color.Black, 0.03f)
-        val muted = lerp(text2, bg, 0.35f)
+        val muted = lerp(text2, bg, 0.24f)
         val track = if (dark) lerp(surface, Color.White, 0.09f) else lerp(surface, Color.Black, 0.08f)
 
         return SystemPalette(
@@ -671,9 +671,9 @@ fun buildSystemPalette(
         navActiveIndicator = primary.copy(alpha = softAlpha),
         borderLight = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f),
         borderSubtle = border,
-        textPrimary = if (isDark) Color(0xFFF4F5F7) else Color(0xFF111827),
-        textSecondary = if (isDark) Color(0xFF9AA3B2) else Color(0xFF525A67),
-        textMuted = if (isDark) Color(0xFF6B7380) else Color(0xFF7B8392),
+        textPrimary = if (isDark) Color(0xFFF5F6F8) else Color(0xFF101828),
+        textSecondary = if (isDark) Color(0xFFA8B1C0) else Color(0xFF475467),
+        textMuted = if (isDark) Color(0xFF8891A1) else Color(0xFF5D6574),
         chipUnselectedBg = secBg,
         trackBg = track,
         overlayScrim = Color.Black.copy(alpha = if (isDark) 0.7f else 0.40f),

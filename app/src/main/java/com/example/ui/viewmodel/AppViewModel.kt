@@ -1,10 +1,19 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.auth.GoogleAuthManager
+import com.example.data.auth.GoogleAuthManager.toGoogleAccountInfo
+import com.example.data.auth.GoogleAuthResult
+import com.example.data.auth.GoogleAuthUiState
+import com.example.data.backup.CloudBackupRepository
+import com.example.data.backup.CloudBackupResult
 import com.example.data.local.SoloSystemDatabase
+import com.google.firebase.auth.FirebaseAuth
+import java.io.File
 import com.example.data.model.AlarmEntity
 import com.example.data.model.AlarmTone
 import com.example.data.model.CountdownEntity
@@ -74,6 +83,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -112,6 +122,35 @@ data class FocusTimerState(
     val isBreakPhase: Boolean = false,
     val sessionStartedAt: Long = 0L
 )
+
+data class PendingCloudRestore(
+    val ownerUid: String,
+    val jsonData: String,
+    val preview: BackupManager.BackupPreviewInfo,
+    val cloudUpdatedAtMs: Long,
+    val cloudVersion: Int
+)
+
+data class CloudBackupUiState(
+    val isFetchingStatus: Boolean = false,
+    val isUploading: Boolean = false,
+    val isFetchingRestore: Boolean = false,
+    val isRestoring: Boolean = false,
+    val isDeleting: Boolean = false,
+    val hasLoadedOnce: Boolean = false,
+    val loadedForUid: String? = null,
+    val hasCloudBackup: Boolean = false,
+    val lastBackupAtMs: Long = 0L,
+    val backupVersion: Int = 0,
+    val backupCharLength: Int = 0,
+    val backupUtf8Bytes: Int = 0,
+    val pendingRestore: PendingCloudRestore? = null,
+    val successMessage: String? = null,
+    val errorMessage: String? = null
+) {
+    val isBusy: Boolean
+        get() = isFetchingStatus || isUploading || isFetchingRestore || isRestoring || isDeleting
+}
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -233,7 +272,47 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     )
     val glassConfig: StateFlow<GlassAppearanceConfig> = _glassConfig.asStateFlow()
 
+    private val _authUiState = MutableStateFlow(GoogleAuthUiState())
+    val authUiState: StateFlow<GoogleAuthUiState> = _authUiState.asStateFlow()
+
+    private val _isAuthChecked = MutableStateFlow(false)
+    val isAuthChecked: StateFlow<Boolean> = _isAuthChecked.asStateFlow()
+
+    /** Session-only safety bypass for testing; intentionally not persisted so cold starts show AuthScreen again if signed out. */
+    private val _isGuestSession = MutableStateFlow(false)
+    val isGuestSession: StateFlow<Boolean> = _isGuestSession.asStateFlow()
+
+    private val _cloudBackupState = MutableStateFlow(CloudBackupUiState())
+    val cloudBackupState: StateFlow<CloudBackupUiState> = _cloudBackupState.asStateFlow()
+
+    private var lastObservedAuthUid: String? = null
+    private var firebaseAuth: FirebaseAuth? = null
+    private val authStateListener = FirebaseAuth.AuthStateListener { auth ->
+        val account = auth.currentUser.toGoogleAccountInfo()
+        val newUid = account?.uid
+        if (newUid != lastObservedAuthUid) {
+            lastObservedAuthUid = newUid
+            _cloudBackupState.value = CloudBackupUiState()
+        }
+        if (account != null) {
+            _isGuestSession.value = false
+        }
+        _authUiState.update { current ->
+            current.copy(account = account)
+        }
+        _isAuthChecked.value = true
+    }
+
     init {
+        firebaseAuth = GoogleAuthManager.getFirebaseAuthOrNull(getApplication())
+        firebaseAuth?.let { auth ->
+            val initialAccount = auth.currentUser.toGoogleAccountInfo()
+            lastObservedAuthUid = initialAccount?.uid
+            _authUiState.value = GoogleAuthUiState(account = initialAccount)
+            auth.addAuthStateListener(authStateListener)
+        }
+        _isAuthChecked.value = true
+
         viewModelScope.launch {
             NotificationHelper.createChannels(getApplication())
             var prof = repository.ensureInitialized()
@@ -260,6 +339,89 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _isInitialized.value = true
             refreshWidget()
         }
+    }
+
+    override fun onCleared() {
+        firebaseAuth?.removeAuthStateListener(authStateListener)
+        super.onCleared()
+    }
+
+    fun continueWithoutAccount() {
+        _authUiState.update { it.copy(errorMessage = null, statusMessage = null) }
+        _isGuestSession.value = true
+        SoundManager.playInteraction(SoundInteractionType.BUTTON)
+    }
+
+    fun signInWithGoogle(activityContext: Context) {
+        if (_authUiState.value.isBusy) return
+        viewModelScope.launch {
+            _authUiState.update {
+                it.copy(isBusy = true, errorMessage = null, statusMessage = null)
+            }
+            when (val result = GoogleAuthManager.signInWithGoogle(activityContext)) {
+                is GoogleAuthResult.Success -> {
+                    _isGuestSession.value = false
+                    _authUiState.update {
+                        it.copy(
+                            account = result.account,
+                            isBusy = false,
+                            errorMessage = null,
+                            statusMessage = null
+                        )
+                    }
+                    val label = result.account.displayName.ifBlank {
+                        result.account.email.ifBlank { "Google Account" }
+                    }
+                    showToast("Signed in as $label")
+                    SoundManager.playInteraction(SoundInteractionType.SUCCESS)
+                }
+                is GoogleAuthResult.Cancelled -> {
+                    _authUiState.update {
+                        it.copy(
+                            isBusy = false,
+                            errorMessage = null,
+                            statusMessage = null
+                        )
+                    }
+                }
+                is GoogleAuthResult.Error -> {
+                    _authUiState.update {
+                        it.copy(
+                            isBusy = false,
+                            errorMessage = result.message,
+                            statusMessage = null
+                        )
+                    }
+                    showToast(result.message)
+                }
+            }
+        }
+    }
+
+    fun signOutGoogle(context: Context) {
+        if (_authUiState.value.isBusy) return
+        viewModelScope.launch {
+            _authUiState.update {
+                it.copy(isBusy = true, errorMessage = null, statusMessage = null)
+            }
+            val warning = GoogleAuthManager.signOut(context)
+            _isGuestSession.value = false
+            _cloudBackupState.value = CloudBackupUiState()
+            _authUiState.update {
+                it.copy(
+                    account = null,
+                    isBusy = false,
+                    errorMessage = null,
+                    statusMessage = warning
+                )
+            }
+            showToast(warning ?: "Signed out of Google")
+            SoundManager.playInteraction(SoundInteractionType.BUTTON)
+        }
+    }
+
+    fun clearAuthMessages() {
+        _authUiState.update { it.copy(errorMessage = null, statusMessage = null) }
     }
 
     fun selectTab(tab: AppTab) {
@@ -1616,6 +1778,353 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 showToast("Invalid backup file")
             }
         }
+    }
+
+    // ---- Cloud Backup v1 (Firestore: users/{uid}/backups/latest) ----
+
+    fun refreshCloudBackupStatus(force: Boolean = false) {
+        val uid = _authUiState.value.account?.uid
+        if (uid.isNullOrBlank()) {
+            _cloudBackupState.value = CloudBackupUiState()
+            return
+        }
+        val current = _cloudBackupState.value
+        if (current.isBusy) return
+        if (!force && current.hasLoadedOnce && current.loadedForUid == uid) return
+
+        viewModelScope.launch {
+            _cloudBackupState.update {
+                it.copy(
+                    isFetchingStatus = true,
+                    errorMessage = null,
+                    successMessage = if (force) null else it.successMessage
+                )
+            }
+            val result = CloudBackupRepository.fetchMetadata(getApplication())
+            if (_authUiState.value.account?.uid != uid) {
+                _cloudBackupState.value = CloudBackupUiState()
+                return@launch
+            }
+            when (result) {
+                is CloudBackupResult.Success -> {
+                    val meta = result.value
+                    _cloudBackupState.update {
+                        it.copy(
+                            isFetchingStatus = false,
+                            hasLoadedOnce = true,
+                            loadedForUid = uid,
+                            hasCloudBackup = meta.exists,
+                            lastBackupAtMs = meta.updatedAtMs,
+                            backupVersion = meta.version,
+                            backupCharLength = meta.charLength,
+                            backupUtf8Bytes = meta.utf8Bytes,
+                            errorMessage = null
+                        )
+                    }
+                }
+                is CloudBackupResult.Error -> {
+                    _cloudBackupState.update {
+                        it.copy(
+                            isFetchingStatus = false,
+                            hasLoadedOnce = true,
+                            loadedForUid = uid,
+                            errorMessage = result.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun uploadCloudBackup() {
+        val uid = _authUiState.value.account?.uid
+        if (uid.isNullOrBlank()) {
+            _cloudBackupState.update {
+                it.copy(errorMessage = "Sign in with Google first to back up your data.")
+            }
+            return
+        }
+        if (_cloudBackupState.value.isBusy) return
+
+        viewModelScope.launch {
+            _cloudBackupState.update {
+                it.copy(isUploading = true, errorMessage = null, successMessage = null)
+            }
+            val compactJson = try {
+                withContext(Dispatchers.IO) {
+                    BackupManager.exportToJson(repository.db, pretty = false)
+                }
+            } catch (_: Exception) {
+                _cloudBackupState.update {
+                    it.copy(isUploading = false, errorMessage = "Failed to prepare backup data locally.")
+                }
+                SoundManager.playInteraction(SoundInteractionType.ERROR)
+                return@launch
+            }
+
+            if (_authUiState.value.account?.uid != uid) {
+                _cloudBackupState.value = CloudBackupUiState()
+                return@launch
+            }
+
+            val result = CloudBackupRepository.uploadBackup(
+                context = getApplication(),
+                jsonData = compactJson,
+                version = BackupManager.BACKUP_VERSION
+            )
+            if (_authUiState.value.account?.uid != uid) {
+                _cloudBackupState.value = CloudBackupUiState()
+                return@launch
+            }
+            when (result) {
+                is CloudBackupResult.Success -> {
+                    val meta = result.value
+                    _cloudBackupState.update {
+                        it.copy(
+                            isUploading = false,
+                            hasLoadedOnce = true,
+                            loadedForUid = uid,
+                            hasCloudBackup = meta.exists,
+                            lastBackupAtMs = meta.updatedAtMs,
+                            backupVersion = meta.version,
+                            backupCharLength = meta.charLength,
+                            backupUtf8Bytes = meta.utf8Bytes,
+                            successMessage = "Cloud backup saved successfully.",
+                            errorMessage = null
+                        )
+                    }
+                    SoundManager.playInteraction(SoundInteractionType.SUCCESS)
+                    showToast("Cloud backup saved")
+                }
+                is CloudBackupResult.Error -> {
+                    _cloudBackupState.update {
+                        it.copy(
+                            isUploading = false,
+                            errorMessage = result.message,
+                            successMessage = null
+                        )
+                    }
+                    SoundManager.playInteraction(SoundInteractionType.ERROR)
+                    showToast(result.message)
+                }
+            }
+        }
+    }
+
+    fun prepareCloudRestore() {
+        val uid = _authUiState.value.account?.uid
+        if (uid.isNullOrBlank()) {
+            _cloudBackupState.update {
+                it.copy(errorMessage = "Sign in with Google first to restore from cloud backup.")
+            }
+            return
+        }
+        if (_cloudBackupState.value.isBusy) return
+
+        viewModelScope.launch {
+            _cloudBackupState.update {
+                it.copy(
+                    isFetchingRestore = true,
+                    pendingRestore = null,
+                    errorMessage = null,
+                    successMessage = null
+                )
+            }
+            val result = CloudBackupRepository.downloadBackup(getApplication())
+            if (_authUiState.value.account?.uid != uid) {
+                _cloudBackupState.value = CloudBackupUiState()
+                return@launch
+            }
+            when (result) {
+                is CloudBackupResult.Success -> {
+                    val snapshot = result.value
+                    if (snapshot.uid != uid) {
+                        _cloudBackupState.update {
+                            it.copy(
+                                isFetchingRestore = false,
+                                pendingRestore = null,
+                                errorMessage = "Account changed during download. Please try again."
+                            )
+                        }
+                        return@launch
+                    }
+                    val availableIds = currentAvailableImportedSoundIds()
+                    when (val validation = BackupManager.readBackupInfo(snapshot.data, availableIds)) {
+                        is BackupManager.BackupValidationResult.Invalid -> {
+                            _cloudBackupState.update {
+                                it.copy(
+                                    isFetchingRestore = false,
+                                    pendingRestore = null,
+                                    errorMessage = validation.reason
+                                )
+                            }
+                            SoundManager.playInteraction(SoundInteractionType.ERROR)
+                        }
+                        is BackupManager.BackupValidationResult.Valid -> {
+                            _cloudBackupState.update {
+                                it.copy(
+                                    isFetchingRestore = false,
+                                    hasLoadedOnce = true,
+                                    loadedForUid = uid,
+                                    hasCloudBackup = true,
+                                    lastBackupAtMs = snapshot.updatedAtMs,
+                                    backupVersion = snapshot.version,
+                                    backupCharLength = validation.info.charLength,
+                                    backupUtf8Bytes = validation.info.utf8Bytes,
+                                    pendingRestore = PendingCloudRestore(
+                                        ownerUid = uid,
+                                        jsonData = snapshot.data,
+                                        preview = validation.info,
+                                        cloudUpdatedAtMs = snapshot.updatedAtMs,
+                                        cloudVersion = snapshot.version
+                                    ),
+                                    errorMessage = null
+                                )
+                            }
+                        }
+                    }
+                }
+                is CloudBackupResult.Error -> {
+                    _cloudBackupState.update {
+                        it.copy(
+                            isFetchingRestore = false,
+                            pendingRestore = null,
+                            errorMessage = result.message
+                        )
+                    }
+                    SoundManager.playInteraction(SoundInteractionType.ERROR)
+                    showToast(result.message)
+                }
+            }
+        }
+    }
+
+    fun confirmCloudRestore() {
+        val pending = _cloudBackupState.value.pendingRestore ?: return
+        val uid = _authUiState.value.account?.uid
+        if (uid.isNullOrBlank() || pending.ownerUid != uid) {
+            _cloudBackupState.update {
+                it.copy(
+                    pendingRestore = null,
+                    errorMessage = "Signed-in Google account changed. Restore cancelled for safety."
+                )
+            }
+            return
+        }
+        if (_cloudBackupState.value.isRestoring) return
+
+        viewModelScope.launch {
+            _cloudBackupState.update {
+                it.copy(isRestoring = true, errorMessage = null, successMessage = null)
+            }
+            val availableIds = currentAvailableImportedSoundIds()
+            val restoreResult = withContext(Dispatchers.IO) {
+                BackupManager.importFromCloudJson(repository.db, pending.jsonData, availableIds)
+            }
+            if (restoreResult.success) {
+                val prof = repository.getProfileOnce()
+                if (prof != null) {
+                    SoundManager.applySettings(prof)
+                    SystemAlarmScheduler.scheduleAll(getApplication(), prof)
+                }
+                refreshWidget()
+                val message = if (restoreResult.fallbackSoundCount > 0) {
+                    "Cloud backup restored. ${restoreResult.fallbackSoundCount} missing imported sound reference(s) switched to default tones."
+                } else {
+                    "Cloud backup restored successfully."
+                }
+                _cloudBackupState.update {
+                    it.copy(
+                        isRestoring = false,
+                        pendingRestore = null,
+                        successMessage = message,
+                        errorMessage = null
+                    )
+                }
+                SoundManager.playInteraction(SoundInteractionType.SUCCESS)
+                showToast("Cloud backup restored")
+                refreshCloudBackupStatus(force = true)
+            } else {
+                _cloudBackupState.update {
+                    it.copy(
+                        isRestoring = false,
+                        pendingRestore = null,
+                        errorMessage = restoreResult.errorMessage ?: "Cloud restore failed. Local data was kept unchanged."
+                    )
+                }
+                SoundManager.playInteraction(SoundInteractionType.ERROR)
+                showToast("Cloud restore failed")
+            }
+        }
+    }
+
+    fun cancelCloudRestore() {
+        _cloudBackupState.update { it.copy(pendingRestore = null) }
+    }
+
+    fun deleteCloudBackup() {
+        val uid = _authUiState.value.account?.uid
+        if (uid.isNullOrBlank()) {
+            _cloudBackupState.update {
+                it.copy(errorMessage = "Sign in with Google first to delete your cloud backup.")
+            }
+            return
+        }
+        if (_cloudBackupState.value.isBusy) return
+
+        viewModelScope.launch {
+            _cloudBackupState.update {
+                it.copy(isDeleting = true, errorMessage = null, successMessage = null)
+            }
+            val result = CloudBackupRepository.deleteBackup(getApplication())
+            if (_authUiState.value.account?.uid != uid) {
+                _cloudBackupState.value = CloudBackupUiState()
+                return@launch
+            }
+            when (result) {
+                is CloudBackupResult.Success -> {
+                    _cloudBackupState.update {
+                        it.copy(
+                            isDeleting = false,
+                            hasLoadedOnce = true,
+                            loadedForUid = uid,
+                            hasCloudBackup = false,
+                            lastBackupAtMs = 0L,
+                            backupVersion = 0,
+                            backupCharLength = 0,
+                            backupUtf8Bytes = 0,
+                            pendingRestore = null,
+                            successMessage = "Cloud backup deleted. All local data on this device was kept.",
+                            errorMessage = null
+                        )
+                    }
+                    SoundManager.playInteraction(SoundInteractionType.DELETE)
+                    showToast("Cloud backup deleted")
+                }
+                is CloudBackupResult.Error -> {
+                    _cloudBackupState.update {
+                        it.copy(
+                            isDeleting = false,
+                            errorMessage = result.message,
+                            successMessage = null
+                        )
+                    }
+                    SoundManager.playInteraction(SoundInteractionType.ERROR)
+                    showToast(result.message)
+                }
+            }
+        }
+    }
+
+    fun clearCloudBackupMessages() {
+        _cloudBackupState.update { it.copy(successMessage = null, errorMessage = null) }
+    }
+
+    private fun currentAvailableImportedSoundIds(): Set<String> {
+        return soundStore.preferences.value.importedSounds
+            .filter { File(it.filePath).exists() }
+            .map { it.id }
+            .toSet()
     }
 
     fun resetAllData() {

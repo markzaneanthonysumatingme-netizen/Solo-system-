@@ -68,6 +68,7 @@ import com.example.ui.components.MinimalCard
 import com.example.ui.components.MinimalChip
 import com.example.ui.components.MinimalTopBar
 import com.example.ui.components.TimeRangeSelectorRow
+import com.example.ui.components.glassOutlinedFieldColors
 import com.example.ui.theme.AccentPreset
 import com.example.ui.theme.AppColors
 import com.example.ui.theme.AppearanceMode
@@ -136,6 +137,64 @@ fun AppearanceSettingsScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Live Frosted Glass Preview Card
+            item {
+                MinimalCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Live Preview", style = MaterialTheme.typography.titleMedium, color = AppColors.textPrimary)
+                            Text(
+                                "${currentMode.displayName} · ${currentGlass.displayName} · ${glassConfig.cardBorderStyle.displayName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AppColors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(AppColors.primary)
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = AppColors.primarySoft,
+                            border = BorderStroke(0.8.dp, AppColors.primary.copy(alpha = 0.28f)),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Sample Card", style = MaterialTheme.typography.labelLarge, color = AppColors.textPrimary)
+                                Text("Readable glass", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                            }
+                        }
+                        Button(
+                            onClick = {},
+                            enabled = false,
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                disabledContainerColor = AppColors.buttonColor,
+                                disabledContentColor = AppColors.onButton
+                            ),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text("Action", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+
             // Mode Selection
             item {
                 MinimalCard {
@@ -543,6 +602,8 @@ private fun HexColorPickerDialog(
                     },
                     label = { Text("HEX (#RRGGBB)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = glassOutlinedFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -586,7 +647,15 @@ private fun CustomThemeEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(if (initial == null) "Create Custom Theme" else "Edit Custom Theme", style = MaterialTheme.typography.titleLarge, color = AppColors.textPrimary)
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Theme name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Theme name") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = glassOutlinedFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 // Live Preview
                 Surface(
