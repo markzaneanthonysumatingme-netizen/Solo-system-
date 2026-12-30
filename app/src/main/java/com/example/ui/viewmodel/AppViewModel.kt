@@ -5,11 +5,23 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.auth.AuthScreenStep
+import com.example.data.auth.CountryDialCode
+import com.example.data.auth.EmailAuthManager
+import com.example.data.auth.EmailAuthResult
+import com.example.data.auth.EmailAuthUiState
 import com.example.data.auth.GoogleAuthManager
 import com.example.data.auth.GoogleAuthManager.toGoogleAccountInfo
 import com.example.data.auth.GoogleAuthResult
 import com.example.data.auth.GoogleAuthUiState
+import com.example.data.auth.OtpVerificationUtils
+import com.example.data.auth.PhoneAuthManager
+import com.example.data.auth.PhoneAuthUiState
+import com.example.data.auth.PhoneNumberUtils
+import com.example.data.auth.PhoneSignInResult
+import com.example.data.auth.PhoneVerificationCallback
 import com.example.data.backup.CloudBackupRepository
+import com.google.firebase.auth.PhoneAuthCredential
 import com.example.data.backup.CloudBackupResult
 import com.example.data.local.SoloSystemDatabase
 import com.example.data.sync.AccountSyncManager
@@ -280,6 +292,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _authUiState = MutableStateFlow(GoogleAuthUiState())
     val authUiState: StateFlow<GoogleAuthUiState> = _authUiState.asStateFlow()
+
+    private val _authScreenStep = MutableStateFlow(AuthScreenStep.CHOICE)
+    val authScreenStep: StateFlow<AuthScreenStep> = _authScreenStep.asStateFlow()
+
+    private val _emailAuthState = MutableStateFlow(EmailAuthUiState())
+    val emailAuthState: StateFlow<EmailAuthUiState> = _emailAuthState.asStateFlow()
+
+    private val _phoneAuthState = MutableStateFlow(PhoneAuthUiState())
+    val phoneAuthState: StateFlow<PhoneAuthUiState> = _phoneAuthState.asStateFlow()
+
+    private val _isLinkPhoneDialogOpen = MutableStateFlow(false)
+    val isLinkPhoneDialogOpen: StateFlow<Boolean> = _isLinkPhoneDialogOpen.asStateFlow()
+
+    private val _linkPhoneStep = MutableStateFlow(AuthScreenStep.PHONE_ENTRY)
+    val linkPhoneStep: StateFlow<AuthScreenStep> = _linkPhoneStep.asStateFlow()
 
     private val _isAuthChecked = MutableStateFlow(false)
     val isAuthChecked: StateFlow<Boolean> = _isAuthChecked.asStateFlow()
@@ -559,8 +586,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             // Flush any pending local changes to Firestore before detaching auth session.
             syncManager.flushBeforeSignOut()
             syncManager.stop()
+            PhoneAuthManager.clearSessionToken()
             val warning = GoogleAuthManager.signOut(context)
             _isGuestSession.value = false
+            _isLinkPhoneDialogOpen.value = false
+            _linkPhoneStep.value = AuthScreenStep.PHONE_ENTRY
+            _authScreenStep.value = AuthScreenStep.CHOICE
+            _emailAuthState.value = EmailAuthUiState()
+            _phoneAuthState.value = PhoneAuthUiState()
             _cloudBackupState.value = CloudBackupUiState()
             _authUiState.update {
                 it.copy(
@@ -570,13 +603,356 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     statusMessage = warning
                 )
             }
-            showToast(warning ?: "Signed out of Google")
+            showToast(warning ?: "Signed out")
             SoundManager.playInteraction(SoundInteractionType.BUTTON)
         }
     }
 
     fun clearAuthMessages() {
         _authUiState.update { it.copy(errorMessage = null, statusMessage = null) }
+    }
+
+    // ---- Email/Password Auth ----
+
+    fun openEmailAuth() {
+        clearAuthMessages()
+        _emailAuthState.value = EmailAuthUiState()
+        _authScreenStep.value = AuthScreenStep.EMAIL
+    }
+
+    fun backToAuthChoice() {
+        PhoneAuthManager.clearSessionToken()
+        _emailAuthState.update { it.copy(errorMessage = null, statusMessage = null, isBusy = false) }
+        _phoneAuthState.value = PhoneAuthUiState(selectedCountry = _phoneAuthState.value.selectedCountry)
+        _authScreenStep.value = AuthScreenStep.CHOICE
+    }
+
+    fun updateEmailInput(value: String) {
+        _emailAuthState.update { it.copy(email = value, errorMessage = null, statusMessage = null) }
+    }
+
+    fun updatePasswordInput(value: String) {
+        _emailAuthState.update { it.copy(password = value, errorMessage = null, statusMessage = null) }
+    }
+
+    fun toggleEmailAuthMode() {
+        _emailAuthState.update { it.copy(isCreateMode = !it.isCreateMode, errorMessage = null, statusMessage = null) }
+    }
+
+    fun clearEmailAuthMessages() {
+        _emailAuthState.update { it.copy(errorMessage = null, statusMessage = null) }
+    }
+
+    fun submitEmailAuth(context: Context) {
+        val current = _emailAuthState.value
+        if (current.isBusy) return
+        val validationError = EmailAuthManager.validateCredentials(current.email, current.password, current.isCreateMode)
+        if (validationError != null) {
+            _emailAuthState.update { it.copy(errorMessage = validationError, statusMessage = null) }
+            return
+        }
+        viewModelScope.launch {
+            _emailAuthState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            try {
+                val result = if (current.isCreateMode) {
+                    EmailAuthManager.createAccount(context, current.email, current.password)
+                } else {
+                    EmailAuthManager.signIn(context, current.email, current.password)
+                }
+                when (result) {
+                    is EmailAuthResult.Success -> {
+                        _isGuestSession.value = false
+                        _authUiState.update {
+                            it.copy(account = result.account, isBusy = false, errorMessage = null, statusMessage = null)
+                        }
+                        _emailAuthState.value = EmailAuthUiState()
+                        _authScreenStep.value = AuthScreenStep.CHOICE
+                        showToast(if (current.isCreateMode) "Account created" else "Signed in")
+                        SoundManager.playInteraction(SoundInteractionType.SUCCESS)
+                    }
+                    is EmailAuthResult.Error -> {
+                        _emailAuthState.update { it.copy(isBusy = false, errorMessage = result.message) }
+                        SoundManager.playInteraction(SoundInteractionType.ERROR)
+                    }
+                }
+            } finally {
+                _emailAuthState.update { if (it.isBusy) it.copy(isBusy = false) else it }
+            }
+        }
+    }
+
+    fun sendEmailPasswordReset(context: Context) {
+        val current = _emailAuthState.value
+        if (current.isBusy) return
+        val validationError = EmailAuthManager.validateEmailOnly(current.email)
+        if (validationError != null) {
+            _emailAuthState.update { it.copy(errorMessage = validationError, statusMessage = null) }
+            return
+        }
+        viewModelScope.launch {
+            _emailAuthState.update { it.copy(isBusy = true, errorMessage = null, statusMessage = null) }
+            try {
+                when (val result = EmailAuthManager.sendPasswordReset(context, current.email)) {
+                    is EmailAuthResult.Success -> _emailAuthState.update {
+                        it.copy(isBusy = false, statusMessage = "Password reset link sent to ${current.email.trim()}.")
+                    }
+                    is EmailAuthResult.Error -> _emailAuthState.update {
+                        it.copy(isBusy = false, errorMessage = result.message)
+                    }
+                }
+            } finally {
+                _emailAuthState.update { if (it.isBusy) it.copy(isBusy = false) else it }
+            }
+        }
+    }
+
+    // ---- Phone Number Auth (SMS OTP) & Safe Account Linking ----
+
+    fun openPhoneAuth() {
+        clearAuthMessages()
+        PhoneAuthManager.clearSessionToken()
+        _phoneAuthState.value = PhoneAuthUiState(
+            selectedCountry = _phoneAuthState.value.selectedCountry,
+            isLinkingMode = false
+        )
+        _authScreenStep.value = AuthScreenStep.PHONE_ENTRY
+    }
+
+    fun openLinkPhoneDialog() {
+        if (_authUiState.value.account == null) return
+        PhoneAuthManager.clearSessionToken()
+        _phoneAuthState.value = PhoneAuthUiState(
+            selectedCountry = _phoneAuthState.value.selectedCountry,
+            isLinkingMode = true
+        )
+        _linkPhoneStep.value = AuthScreenStep.PHONE_ENTRY
+        _isLinkPhoneDialogOpen.value = true
+    }
+
+    fun dismissLinkPhoneDialog() {
+        if (_phoneAuthState.value.isVerifying) return
+        PhoneAuthManager.clearSessionToken()
+        _isLinkPhoneDialogOpen.value = false
+        _linkPhoneStep.value = AuthScreenStep.PHONE_ENTRY
+        _phoneAuthState.value = PhoneAuthUiState(selectedCountry = _phoneAuthState.value.selectedCountry)
+    }
+
+    fun selectPhoneCountry(country: CountryDialCode) {
+        _phoneAuthState.update { current ->
+            val reformatted = PhoneNumberUtils.formatLiveLocal(country, current.phoneInput)
+            current.copy(
+                selectedCountry = country,
+                phoneInput = reformatted,
+                errorMessage = null,
+                statusMessage = null
+            )
+        }
+    }
+
+    fun updatePhoneInput(value: String) {
+        _phoneAuthState.update { it.copy(phoneInput = value, errorMessage = null, statusMessage = null) }
+    }
+
+    fun updateOtpInput(value: String) {
+        _phoneAuthState.update {
+            it.copy(
+                otpCode = OtpVerificationUtils.sanitizeOtpInput(value),
+                errorMessage = null
+            )
+        }
+    }
+
+    fun clearPhoneAuthMessages() {
+        _phoneAuthState.update { it.copy(errorMessage = null, statusMessage = null) }
+    }
+
+    fun backToPhoneEntry() {
+        _phoneAuthState.update {
+            it.copy(
+                otpCode = "",
+                verificationId = "",
+                sessionExpired = false,
+                autoVerified = false,
+                isVerifying = false,
+                isResending = false,
+                errorMessage = null,
+                statusMessage = null
+            )
+        }
+        if (_phoneAuthState.value.isLinkingMode) {
+            _linkPhoneStep.value = AuthScreenStep.PHONE_ENTRY
+        } else {
+            _authScreenStep.value = AuthScreenStep.PHONE_ENTRY
+        }
+    }
+
+    fun sendPhoneOtp(context: Context, isResend: Boolean = false) {
+        val current = _phoneAuthState.value
+        if (current.isBusy) return
+        val validation = if (isResend && current.e164Phone.isNotBlank()) {
+            com.example.data.auth.PhoneValidationResult(
+                isValid = true,
+                e164 = current.e164Phone,
+                formattedDisplay = current.formattedPhone
+            )
+        } else {
+            PhoneNumberUtils.validate(current.selectedCountry, current.phoneInput)
+        }
+        if (!validation.isValid) {
+            _phoneAuthState.update { it.copy(errorMessage = validation.errorMessage, statusMessage = null) }
+            return
+        }
+
+        val linkingMode = current.isLinkingMode
+        _phoneAuthState.update {
+            it.copy(
+                e164Phone = validation.e164,
+                formattedPhone = validation.formattedDisplay,
+                isSendingCode = !isResend,
+                isResending = isResend,
+                sessionExpired = false,
+                errorMessage = null,
+                statusMessage = if (isResend) "Requesting a new SMS code…" else null
+            )
+        }
+
+        PhoneAuthManager.startVerification(
+            context = context,
+            e164Phone = validation.e164,
+            isResend = isResend,
+            callback = object : PhoneVerificationCallback {
+                override fun onCodeSent(verificationId: String, autoRetrievalTimeoutSec: Long) {
+                    val cooldownUntil = System.currentTimeMillis() + (OtpVerificationUtils.RESEND_COOLDOWN_SECONDS * 1000L)
+                    _phoneAuthState.update {
+                        it.copy(
+                            verificationId = verificationId,
+                            otpCode = if (isResend) "" else it.otpCode,
+                            isSendingCode = false,
+                            isResending = false,
+                            sessionExpired = false,
+                            canResendAtMs = cooldownUntil,
+                            errorMessage = null,
+                            statusMessage = "SMS code sent. Enter the 6 digits or wait for automatic detection."
+                        )
+                    }
+                    if (linkingMode) {
+                        _linkPhoneStep.value = AuthScreenStep.PHONE_OTP
+                    } else {
+                        _authScreenStep.value = AuthScreenStep.PHONE_OTP
+                    }
+                }
+
+                override fun onAutoVerificationCompleted(credential: PhoneAuthCredential, smsCode: String?) {
+                    _phoneAuthState.update {
+                        it.copy(
+                            otpCode = smsCode?.let(OtpVerificationUtils::sanitizeOtpInput) ?: it.otpCode,
+                            autoVerified = true,
+                            isSendingCode = false,
+                            isResending = false,
+                            isVerifying = true,
+                            errorMessage = null,
+                            statusMessage = "Verification detected automatically…"
+                        )
+                    }
+                    viewModelScope.launch {
+                        handlePhoneSignInResult(
+                            result = PhoneAuthManager.completeWithCredential(
+                                context = context,
+                                credential = credential,
+                                linkToCurrentUser = linkingMode
+                            ),
+                            isLinkingMode = linkingMode
+                        )
+                    }
+                }
+
+                override fun onVerificationFailed(errorMessage: String) {
+                    _phoneAuthState.update {
+                        it.copy(
+                            isSendingCode = false,
+                            isResending = false,
+                            isVerifying = false,
+                            errorMessage = errorMessage,
+                            statusMessage = null
+                        )
+                    }
+                    SoundManager.playInteraction(SoundInteractionType.ERROR)
+                }
+
+                override fun onAutoRetrievalTimeout(verificationId: String) {
+                    _phoneAuthState.update { currentState ->
+                        if (currentState.verificationId.isBlank() || currentState.isVerifying) currentState
+                        else currentState.copy(
+                            verificationId = verificationId.ifBlank { currentState.verificationId },
+                            statusMessage = "Enter the 6-digit SMS code manually, or resend when the timer ends."
+                        )
+                    }
+                }
+            }
+        )
+    }
+
+    fun verifyPhoneOtp(context: Context) {
+        val current = _phoneAuthState.value
+        if (current.isBusy) return
+        val cleanOtp = OtpVerificationUtils.sanitizeOtpInput(current.otpCode)
+        if (!OtpVerificationUtils.isValidOtp(cleanOtp)) {
+            _phoneAuthState.update { it.copy(errorMessage = "Enter the complete 6-digit verification code.") }
+            return
+        }
+        val linkingMode = current.isLinkingMode
+        viewModelScope.launch {
+            _phoneAuthState.update {
+                it.copy(isVerifying = true, autoVerified = false, errorMessage = null, statusMessage = null)
+            }
+            val result = PhoneAuthManager.completeWithOtpCode(
+                context = context,
+                verificationId = current.verificationId,
+                otpCode = cleanOtp,
+                linkToCurrentUser = linkingMode
+            )
+            handlePhoneSignInResult(result = result, isLinkingMode = linkingMode)
+        }
+    }
+
+    private fun handlePhoneSignInResult(result: PhoneSignInResult, isLinkingMode: Boolean) {
+        when (result) {
+            is PhoneSignInResult.Success -> {
+                _isGuestSession.value = false
+                _authUiState.update {
+                    it.copy(
+                        account = result.account,
+                        isBusy = false,
+                        errorMessage = null,
+                        statusMessage = if (isLinkingMode) "Phone number linked to your account." else null
+                    )
+                }
+                _phoneAuthState.value = PhoneAuthUiState(selectedCountry = _phoneAuthState.value.selectedCountry)
+                if (isLinkingMode) {
+                    _isLinkPhoneDialogOpen.value = false
+                    _linkPhoneStep.value = AuthScreenStep.PHONE_ENTRY
+                    showToast("Phone number linked")
+                } else {
+                    _authScreenStep.value = AuthScreenStep.CHOICE
+                    showToast("Signed in with phone")
+                }
+                SoundManager.playInteraction(SoundInteractionType.SUCCESS)
+            }
+            is PhoneSignInResult.Error -> {
+                _phoneAuthState.update {
+                    it.copy(
+                        isVerifying = false,
+                        isSendingCode = false,
+                        isResending = false,
+                        autoVerified = false,
+                        sessionExpired = result.isSessionExpired,
+                        errorMessage = result.message,
+                        statusMessage = null
+                    )
+                }
+                SoundManager.playInteraction(SoundInteractionType.ERROR)
+            }
+        }
     }
 
     fun selectTab(tab: AppTab) {

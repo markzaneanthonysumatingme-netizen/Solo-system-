@@ -28,13 +28,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,23 +63,44 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.data.auth.AuthScreenStep
+import com.example.data.auth.CountryDialCode
+import com.example.data.auth.EmailAuthUiState
 import com.example.data.auth.GoogleAuthManager
 import com.example.data.auth.GoogleAuthUiState
+import com.example.data.auth.PhoneAuthUiState
 import com.example.ui.components.AmbientGlassBackdrop
 import com.example.ui.components.GlassSurfaceCard
 import com.example.ui.theme.AppColors
 
 /**
- * Simple Google-only sign-in entry screen matching System's frosted-glass design system.
- *
- * - Single primary action: "Continue with Google" (via Credential Manager + Firebase Auth).
- * - Session-only safety bypass: "Continue without account" (enters local/guest mode for this run).
- * - Back button does not bypass login into the app.
+ * Unified dark frosted-glass authentication screen supporting Google, Email/Password,
+ * and Phone Number (SMS OTP) authentication via Firebase Authentication.
  */
 @Composable
 fun AuthScreen(
     authState: GoogleAuthUiState,
+    step: AuthScreenStep,
+    emailState: EmailAuthUiState,
+    phoneState: PhoneAuthUiState,
     onContinueWithGoogle: (Context) -> Unit,
+    onOpenEmailAuth: () -> Unit,
+    onOpenPhoneAuth: () -> Unit,
+    onBackToChoice: () -> Unit,
+    onEmailChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onToggleEmailMode: () -> Unit,
+    onSubmitEmailAuth: (Context) -> Unit,
+    onResetEmailPassword: (Context) -> Unit,
+    onDismissEmailMessage: () -> Unit,
+    onSelectCountry: (CountryDialCode) -> Unit,
+    onPhoneInputChange: (String) -> Unit,
+    onSendPhoneOtp: (Context) -> Unit,
+    onOtpChange: (String) -> Unit,
+    onVerifyPhoneOtp: (Context) -> Unit,
+    onResendPhoneOtp: (Context) -> Unit,
+    onBackToPhoneEntry: () -> Unit,
+    onDismissPhoneMessage: () -> Unit,
     onContinueWithoutAccount: () -> Unit,
     onDismissMessage: () -> Unit
 ) {
@@ -84,7 +108,6 @@ fun AuthScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var isOnline by remember { mutableStateOf(GoogleAuthManager.hasActiveNetwork(context)) }
 
-    // Refresh network status whenever returning from device settings or switching apps.
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -95,8 +118,8 @@ fun AuthScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Back must never bypass login into the main app.
-    BackHandler(enabled = true) { /* Intentionally blocked until Google sign-in or guest bypass */ }
+    // Back on CHOICE never bypasses login into the main app.
+    BackHandler(enabled = step == AuthScreenStep.CHOICE) { }
 
     Box(
         modifier = Modifier
@@ -115,185 +138,278 @@ fun AuthScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            GlassSurfaceCard(
-                modifier = Modifier.widthIn(max = 420.dp),
-                shape = RoundedCornerShape(28.dp),
-                padding = PaddingValues(horizontal = 24.dp, vertical = 30.dp)
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.system_s_master),
-                        contentDescription = stringResource(id = R.string.app_name),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(72.dp)
-                            .shadow(10.dp, RoundedCornerShape(20.dp))
-                            .clip(RoundedCornerShape(20.dp))
-                    )
-
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+            when (step) {
+                AuthScreenStep.CHOICE -> {
+                    GlassSurfaceCard(
+                        modifier = Modifier.widthIn(max = 420.dp),
+                        shape = RoundedCornerShape(28.dp),
+                        padding = PaddingValues(horizontal = 24.dp, vertical = 30.dp)
                     ) {
-                        Text(
-                            text = stringResource(id = R.string.app_name),
-                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = AppColors.textPrimary,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = "Welcome to System. Sign in with Google to protect and restore your data.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = AppColors.textSecondary,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-
-                    if (!isOnline) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = AppColors.pastelAmber.copy(alpha = if (AppColors.isDark) 0.16f else 0.55f),
-                            border = BorderStroke(1.dp, AppColors.inkAmber.copy(alpha = 0.28f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_offline_banner")
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Row(
+                            Image(
+                                painter = painterResource(id = R.drawable.system_s_master),
+                                contentDescription = stringResource(id = R.string.app_name),
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    .size(72.dp)
+                                    .shadow(10.dp, RoundedCornerShape(20.dp))
+                                    .clip(RoundedCornerShape(20.dp))
+                            )
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CloudOff,
-                                    contentDescription = "Offline",
-                                    tint = AppColors.inkAmber,
-                                    modifier = Modifier.size(18.dp)
+                                Text(
+                                    text = stringResource(id = R.string.app_name),
+                                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = AppColors.textPrimary,
+                                    textAlign = TextAlign.Center
                                 )
                                 Text(
-                                    text = "Internet connection is needed for your first Google sign-in. Connect and try again, or continue without an account.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = AppColors.textPrimary,
-                                    modifier = Modifier.weight(1f)
+                                    text = "Welcome to System. Sign in to protect and sync your data across devices.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = AppColors.textSecondary,
+                                    textAlign = TextAlign.Center
                                 )
                             }
-                        }
-                    }
 
-                    if (!authState.errorMessage.isNullOrBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = AppColors.pastelPink.copy(alpha = if (AppColors.isDark) 0.16f else 0.55f),
-                            border = BorderStroke(1.dp, AppColors.inkPink.copy(alpha = 0.28f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_error_banner")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ErrorOutline,
-                                    contentDescription = "Sign-in error",
-                                    tint = AppColors.inkPink,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = authState.errorMessage,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = AppColors.textPrimary,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IconButton(
-                                    onClick = onDismissMessage,
-                                    modifier = Modifier.testTag("auth_dismiss_error_button")
+                            if (!isOnline) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = AppColors.pastelAmber.copy(alpha = if (AppColors.isDark) 0.16f else 0.55f),
+                                    border = BorderStroke(1.dp, AppColors.inkAmber.copy(alpha = 0.28f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("auth_offline_banner")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Dismiss error",
-                                        tint = AppColors.textSecondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CloudOff,
+                                            contentDescription = "Offline",
+                                            tint = AppColors.inkAmber,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "Internet connection is needed to sign in. Connect and try again, or continue without an account.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = AppColors.textPrimary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
                                 }
                             }
-                        }
-                    } else if (!authState.statusMessage.isNullOrBlank()) {
-                        Text(
-                            text = authState.statusMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AppColors.textMuted,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_status_message")
-                        )
-                    }
 
-                    Spacer(Modifier.height(2.dp))
+                            if (!authState.errorMessage.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = AppColors.pastelPink.copy(alpha = if (AppColors.isDark) 0.16f else 0.55f),
+                                    border = BorderStroke(1.dp, AppColors.inkPink.copy(alpha = 0.28f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("auth_error_banner")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ErrorOutline,
+                                            contentDescription = "Sign-in error",
+                                            tint = AppColors.inkPink,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = authState.errorMessage,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = AppColors.textPrimary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(
+                                            onClick = onDismissMessage,
+                                            modifier = Modifier.testTag("auth_dismiss_error_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Dismiss error",
+                                                tint = AppColors.textSecondary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            } else if (!authState.statusMessage.isNullOrBlank()) {
+                                Text(
+                                    text = authState.statusMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AppColors.textMuted,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("auth_status_message")
+                                )
+                            }
 
-                    Button(
-                        onClick = {
-                            isOnline = GoogleAuthManager.hasActiveNetwork(context)
-                            onContinueWithGoogle(context)
-                        },
-                        enabled = !authState.isBusy,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AppColors.buttonColor,
-                            contentColor = AppColors.onButton
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 52.dp)
-                            .testTag("auth_continue_google_button")
-                    ) {
-                        if (authState.isBusy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = AppColors.onButton
+                            Spacer(Modifier.height(2.dp))
+
+                            Button(
+                                onClick = {
+                                    isOnline = GoogleAuthManager.hasActiveNetwork(context)
+                                    onContinueWithGoogle(context)
+                                },
+                                enabled = !authState.isBusy,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AppColors.buttonColor,
+                                    contentColor = AppColors.onButton
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .testTag("auth_continue_google_button")
+                            ) {
+                                if (authState.isBusy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = AppColors.onButton
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("Signing in…", style = MaterialTheme.typography.titleSmall)
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AccountCircle,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("Continue with Google", style = MaterialTheme.typography.titleSmall)
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    isOnline = GoogleAuthManager.hasActiveNetwork(context)
+                                    onOpenEmailAuth()
+                                },
+                                enabled = !authState.isBusy,
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, AppColors.borderSubtle),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .testTag("auth_continue_email_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Email,
+                                    contentDescription = null,
+                                    tint = AppColors.textPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = "Continue with email",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = AppColors.textPrimary
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    isOnline = GoogleAuthManager.hasActiveNetwork(context)
+                                    onOpenPhoneAuth()
+                                },
+                                enabled = !authState.isBusy,
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, AppColors.borderSubtle),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .testTag("auth_continue_phone_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Phone,
+                                    contentDescription = null,
+                                    tint = AppColors.textPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = "Continue with phone",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = AppColors.textPrimary
+                                )
+                            }
+
+                            TextButton(
+                                onClick = onContinueWithoutAccount,
+                                enabled = !authState.isBusy,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("auth_continue_guest_button")
+                            ) {
+                                Text(
+                                    text = "Continue without account",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = AppColors.textSecondary
+                                )
+                            }
+
+                            Text(
+                                text = "Continuing without an account keeps data locally on this device for this session. Cloud sync requires signing in.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AppColors.textMuted,
+                                textAlign = TextAlign.Center
                             )
-                            Spacer(Modifier.width(10.dp))
-                            Text("Signing in…", style = MaterialTheme.typography.titleSmall)
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.AccountCircle,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text("Continue with Google", style = MaterialTheme.typography.titleSmall)
                         }
                     }
+                }
 
-                    TextButton(
-                        onClick = onContinueWithoutAccount,
-                        enabled = !authState.isBusy,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("auth_continue_guest_button")
-                    ) {
-                        Text(
-                            text = "Continue without account",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = AppColors.textSecondary
-                        )
-                    }
+                AuthScreenStep.EMAIL -> {
+                    EmailAuthCard(
+                        state = emailState,
+                        onEmailChange = onEmailChange,
+                        onPasswordChange = onPasswordChange,
+                        onToggleMode = onToggleEmailMode,
+                        onSubmit = { onSubmitEmailAuth(context) },
+                        onForgotPassword = { onResetEmailPassword(context) },
+                        onDismissError = onDismissEmailMessage,
+                        onBack = onBackToChoice
+                    )
+                }
 
-                    Text(
-                        text = "Continuing without an account keeps data locally on this device for this session. Cloud backup requires Google sign-in.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppColors.textMuted,
-                        textAlign = TextAlign.Center
+                AuthScreenStep.PHONE_ENTRY -> {
+                    PhoneEntryCard(
+                        state = phoneState,
+                        onSelectCountry = onSelectCountry,
+                        onPhoneInputChange = onPhoneInputChange,
+                        onContinue = onSendPhoneOtp,
+                        onDismissError = onDismissPhoneMessage,
+                        onBack = onBackToChoice
+                    )
+                }
+
+                AuthScreenStep.PHONE_OTP -> {
+                    OtpVerificationCard(
+                        state = phoneState,
+                        onOtpChange = onOtpChange,
+                        onVerify = onVerifyPhoneOtp,
+                        onResend = onResendPhoneOtp,
+                        onDismissError = onDismissPhoneMessage,
+                        onBack = onBackToPhoneEntry
                     )
                 }
             }
