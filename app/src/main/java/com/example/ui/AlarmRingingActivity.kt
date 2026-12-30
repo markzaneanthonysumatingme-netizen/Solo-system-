@@ -51,9 +51,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -171,7 +171,7 @@ private fun AlarmRingingScreen(
     onStop: () -> Unit
 ) {
     val isWake = kind == AlarmForegroundService.KIND_SLEEP_WAKE
-    val accent = if (isWake) Color(0xFF438BFF) else Color(0xFF8B7CFF)
+    val accent = if (isWake) Color(0xFF38BDF8) else Color(0xFF2DD4BF)
     var currentTime by remember { mutableStateOf("") }
     var currentDate by remember { mutableStateOf("") }
 
@@ -207,7 +207,7 @@ private fun AlarmRingingScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF06080E), Color(0xFF0B1120), Color(0xFF080A0F))
+                    listOf(Color(0xFF06090F), Color(0xFF0C141E), Color(0xFF06090F))
                 )
             )
             .systemBarsPadding()
@@ -253,9 +253,12 @@ private fun AlarmRingingScreen(
                 Box(
                     modifier = Modifier
                         .size(136.dp)
-                        .scale(pulse)
-                        .background(accent.copy(alpha = 0.12f), CircleShape)
-                        .border(1.dp, accent.copy(alpha = 0.45f), CircleShape),
+                        .graphicsLayer {
+                            scaleX = pulse
+                            scaleY = pulse
+                        }
+                        .background(accent.copy(alpha = 0.14f), CircleShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -297,8 +300,8 @@ private fun AlarmRingingScreen(
             ) {
                 Button(
                     onClick = onStop,
-                    colors = ButtonDefaults.buttonColors(containerColor = accent),
-                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF06090F)),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(58.dp)
@@ -315,8 +318,12 @@ private fun AlarmRingingScreen(
 
                 OutlinedButton(
                     onClick = onSnooze,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    shape = RoundedCornerShape(50),
+                    border = androidx.compose.foundation.BorderStroke(0.9.dp, Color.White.copy(alpha = 0.22f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color.White.copy(alpha = 0.06f),
+                        contentColor = Color.White
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)

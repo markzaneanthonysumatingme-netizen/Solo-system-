@@ -66,25 +66,25 @@ enum class CardBorderStyle(
 
 @Immutable
 data class GlassAppearanceConfig(
-    val glassOpacity: Float = 0.68f,
-    val blurIntensity: Float = 0.64f,
+    val glassOpacity: Float = 0.62f,
+    val blurIntensity: Float = 0.56f,
     val ambientLightingEnabled: Boolean = true,
     val cardBorderStyle: CardBorderStyle = CardBorderStyle.SPECULAR
 ) {
     fun effectiveCardAlpha(style: GlassSurfaceStyle, isDark: Boolean): Float {
         val base = when (style) {
             GlassSurfaceStyle.SOLID -> if (isDark) 0.96f else 0.98f
-            GlassSurfaceStyle.FROSTED -> glassOpacity.coerceIn(0.42f, 0.94f)
-            GlassSurfaceStyle.CLEAR -> (glassOpacity * 0.68f).coerceIn(0.28f, 0.68f)
+            GlassSurfaceStyle.FROSTED -> glassOpacity.coerceIn(0.54f, 0.90f)
+            GlassSurfaceStyle.CLEAR -> (glassOpacity * 0.72f).coerceIn(0.38f, 0.66f)
         }
-        return if (isDark) base else (base + 0.14f).coerceAtMost(0.96f)
+        return if (isDark) base else (base + 0.16f).coerceAtMost(0.96f)
     }
 
     fun effectiveDockAlpha(style: GlassSurfaceStyle, isDark: Boolean): Float {
         return when (style) {
             GlassSurfaceStyle.SOLID -> if (isDark) 0.98f else 0.99f
-            GlassSurfaceStyle.FROSTED -> (glassOpacity + 0.14f).coerceIn(0.62f, 0.94f)
-            GlassSurfaceStyle.CLEAR -> (glassOpacity * 0.80f).coerceIn(0.42f, 0.78f)
+            GlassSurfaceStyle.FROSTED -> (glassOpacity + 0.18f).coerceIn(0.72f, 0.92f)
+            GlassSurfaceStyle.CLEAR -> (glassOpacity * 0.84f).coerceIn(0.52f, 0.78f)
         }
     }
 
@@ -99,7 +99,7 @@ enum class AccentPreset(
     PURPLE("Purple", 0xFF8B5CF6L),
     CRIMSON_RED("Crimson Red", 0xFFEF4444L),
     EMERALD_GREEN("Emerald Green", 0xFF10B981L),
-    CYAN("Cyan", 0xFF06B6D4L),
+    CYAN("Cyan", 0xFF2DD4BFL),
     ORANGE("Orange", 0xFFF97316L),
     GOLD("Gold", 0xFFEAB308L),
     PINK("Pink", 0xFFEC4899L),
@@ -141,14 +141,14 @@ enum class BackgroundPreset(
     ),
     DEEP_CHARCOAL(
         displayName = "Deep Charcoal",
-        subtitle = "Balanced minimal default",
-        bgColor = Color(0xFF0C0D10),
-        secondaryBgColor = Color(0xFF111317),
-        cardColor = Color(0xFF15171C),
-        elevatedColor = Color(0xFF1C1F26),
-        dockColor = Color(0xFF121419),
-        borderColor = Color(0xFF252932),
-        trackColor = Color(0xFF20242D)
+        subtitle = "Obsidian Liquid Glass default",
+        bgColor = Color(0xFF06090F),
+        secondaryBgColor = Color(0xFF0C121B),
+        cardColor = Color(0xFF111824),
+        elevatedColor = Color(0xFF182230),
+        dockColor = Color(0xFF0E1520),
+        borderColor = Color(0xFF233042),
+        trackColor = Color(0xFF1C2634)
     ),
     MIDNIGHT_BLUE(
         displayName = "Midnight Blue",
@@ -603,16 +603,16 @@ fun buildSystemPalette(
             heroEnd = if (dark) lerp(surface, accent, 0.24f) else lerp(accent, Color(0xFFD8D0FC), 0.55f),
             sidebarStart = if (dark) lerp(bg, accent, 0.14f) else lerp(accent, Color(0xFF7B6DF0), 0.35f),
             sidebarEnd = if (dark) lerp(navBg, accent, 0.08f) else lerp(accent, Color(0xFFA997F8), 0.55f),
-            pastelLavender = if (dark) Color(0xFF272145) else Color(0xFFEEE9FD),
-            pastelPink = if (dark) Color(0xFF3A1F31) else Color(0xFFFDEBF4),
-            pastelMint = if (dark) Color(0xFF17332A) else Color(0xFFE6F8F0),
-            pastelAmber = if (dark) Color(0xFF3A2D19) else Color(0xFFFEF3E1),
-            pastelSky = if (dark) Color(0xFF1A2C44) else Color(0xFFE8F3FF),
-            inkLavender = if (dark) Color(0xFFBBAEFF) else Color(0xFF735CE6),
-            inkPink = if (dark) Color(0xFFF492C5) else Color(0xFFDC4D8F),
-            inkMint = if (dark) Color(0xFF5ADBA9) else Color(0xFF119E6F),
-            inkAmber = if (dark) Color(0xFFF7BC5C) else Color(0xFFD9820B),
-            inkSky = if (dark) Color(0xFF81BCFF) else Color(0xFF2B7CE9)
+            pastelLavender = if (dark) Color(0xFF141D28) else Color(0xFFEEE9FD),
+            pastelPink = if (dark) Color(0xFF221A22) else Color(0xFFFDEBF4),
+            pastelMint = if (dark) Color(0xFF102422) else Color(0xFFE6F8F0),
+            pastelAmber = if (dark) Color(0xFF231E14) else Color(0xFFFEF3E1),
+            pastelSky = if (dark) Color(0xFF102029) else Color(0xFFE8F3FF),
+            inkLavender = if (dark) Color(0xFFB4C5D6) else Color(0xFF735CE6),
+            inkPink = if (dark) Color(0xFFD6A4B8) else Color(0xFFDC4D8F),
+            inkMint = if (dark) Color(0xFF5EEAD4) else Color(0xFF119E6F),
+            inkAmber = if (dark) Color(0xFFF2C97D) else Color(0xFFD9820B),
+            inkSky = if (dark) Color(0xFF67E8F9) else Color(0xFF2B7CE9)
         )
     }
 
@@ -669,11 +669,11 @@ fun buildSystemPalette(
         dialogBg = elevBase,
         dockBg = dockBase,
         navActiveIndicator = primary.copy(alpha = softAlpha),
-        borderLight = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.10f),
+        borderLight = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.10f),
         borderSubtle = border,
-        textPrimary = if (isDark) Color(0xFFF5F6F8) else Color(0xFF101828),
-        textSecondary = if (isDark) Color(0xFFA8B1C0) else Color(0xFF475467),
-        textMuted = if (isDark) Color(0xFF8891A1) else Color(0xFF5D6574),
+        textPrimary = if (isDark) Color(0xFFF4F7FA) else Color(0xFF101828),
+        textSecondary = if (isDark) Color(0xFFA6B0BD) else Color(0xFF475467),
+        textMuted = if (isDark) Color(0xFF7D8896) else Color(0xFF5D6574),
         chipUnselectedBg = secBg,
         trackBg = track,
         overlayScrim = Color.Black.copy(alpha = if (isDark) 0.7f else 0.40f),
@@ -683,16 +683,16 @@ fun buildSystemPalette(
         heroEnd = if (isDark) lerp(cardBase, primary, 0.25f) else lerp(primary, Color(0xFFD8D0FC), 0.55f),
         sidebarStart = if (isDark) lerp(bg, primary, 0.14f) else lerp(primary, Color(0xFF7B6DF0), 0.35f),
         sidebarEnd = if (isDark) lerp(dockBase, primary, 0.08f) else lerp(primary, Color(0xFFA997F8), 0.55f),
-        pastelLavender = if (isDark) Color(0xFF272145) else Color(0xFFEEE9FD),
-        pastelPink = if (isDark) Color(0xFF3A1F31) else Color(0xFFFDEBF4),
-        pastelMint = if (isDark) Color(0xFF17332A) else Color(0xFFE6F8F0),
-        pastelAmber = if (isDark) Color(0xFF3A2D19) else Color(0xFFFEF3E1),
-        pastelSky = if (isDark) Color(0xFF1A2C44) else Color(0xFFE8F3FF),
-        inkLavender = if (isDark) Color(0xFFBBAEFF) else Color(0xFF735CE6),
-        inkPink = if (isDark) Color(0xFFF492C5) else Color(0xFFDC4D8F),
-        inkMint = if (isDark) Color(0xFF5ADBA9) else Color(0xFF119E6F),
-        inkAmber = if (isDark) Color(0xFFF7BC5C) else Color(0xFFD9820B),
-        inkSky = if (isDark) Color(0xFF81BCFF) else Color(0xFF2B7CE9)
+        pastelLavender = if (isDark) Color(0xFF141D28) else Color(0xFFEEE9FD),
+        pastelPink = if (isDark) Color(0xFF221A22) else Color(0xFFFDEBF4),
+        pastelMint = if (isDark) Color(0xFF102422) else Color(0xFFE6F8F0),
+        pastelAmber = if (isDark) Color(0xFF231E14) else Color(0xFFFEF3E1),
+        pastelSky = if (isDark) Color(0xFF102029) else Color(0xFFE8F3FF),
+        inkLavender = if (isDark) Color(0xFFB4C5D6) else Color(0xFF735CE6),
+        inkPink = if (isDark) Color(0xFFD6A4B8) else Color(0xFFDC4D8F),
+        inkMint = if (isDark) Color(0xFF5EEAD4) else Color(0xFF119E6F),
+        inkAmber = if (isDark) Color(0xFFF2C97D) else Color(0xFFD9820B),
+        inkSky = if (isDark) Color(0xFF67E8F9) else Color(0xFF2B7CE9)
     )
 }
 
@@ -775,7 +775,7 @@ fun SystemTheme(
         onEffectiveDarkModeChange?.invoke(raw.isDark)
     }
 
-    val animMs = if (reducedMotion) 0 else 280
+    val animMs = if (reducedMotion) 0 else 220
     val animated = raw.copy(
         bgTop = animateToken(raw.bgTop, animMs, "bgTop"),
         bgBottom = animateToken(raw.bgBottom, animMs, "bgBottom"),

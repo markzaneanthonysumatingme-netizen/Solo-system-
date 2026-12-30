@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -118,32 +119,29 @@ fun PastelHeroBanner(
         shape = shape,
         padding = androidx.compose.foundation.layout.PaddingValues(0.dp),
         accentBorderTint = palette.primary,
-        sheenStrength = 1.25f
+        sheenStrength = 1.15f,
+        isElevated = true
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            // Restrained ambient accent light halo tucked softly on the right edge
-            Canvas(modifier = Modifier.matchParentSize()) {
-                val glowColor = palette.primary.copy(alpha = if (palette.isDark) 0.16f else 0.11f)
-                val secondGlow = palette.secondary.copy(alpha = if (palette.isDark) 0.10f else 0.08f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glowColor, Color.Transparent),
-                        center = Offset(size.width * 0.90f, size.height * 0.18f),
-                        radius = size.maxDimension * 0.50f
-                    ),
-                    radius = size.maxDimension * 0.50f,
-                    center = Offset(size.width * 0.90f, size.height * 0.18f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(secondGlow, Color.Transparent),
-                        center = Offset(size.width * 0.14f, size.height * 0.96f),
-                        radius = size.maxDimension * 0.38f
-                    ),
-                    radius = size.maxDimension * 0.38f,
-                    center = Offset(size.width * 0.14f, size.height * 0.96f)
-                )
-            }
+            // Cached subtle ambient accent light halo tucked softly on the right edge
+            val glowColor = palette.primary.copy(alpha = if (palette.isDark) 0.14f else 0.10f)
+            val secondGlow = palette.inkMint.copy(alpha = if (palette.isDark) 0.08f else 0.07f)
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawWithCache {
+                        val r1 = size.maxDimension * 0.52f
+                        val c1 = Offset(size.width * 0.90f, size.height * 0.16f)
+                        val b1 = Brush.radialGradient(listOf(glowColor, Color.Transparent), center = c1, radius = r1)
+                        val r2 = size.maxDimension * 0.40f
+                        val c2 = Offset(size.width * 0.14f, size.height * 0.94f)
+                        val b2 = Brush.radialGradient(listOf(secondGlow, Color.Transparent), center = c2, radius = r2)
+                        onDrawBehind {
+                            drawCircle(brush = b1, radius = r1, center = c1)
+                            drawCircle(brush = b2, radius = r2, center = c2)
+                        }
+                    }
+            )
 
             Column(
                 modifier = Modifier
@@ -309,13 +307,24 @@ fun WeeklyProgressBarChart(
                 .fillMaxWidth()
                 .height(132.dp)
         ) {
+            val latestBrush = androidx.compose.runtime.remember(palette.primary, palette.inkMint) {
+                Brush.verticalGradient(listOf(palette.inkMint, palette.primary))
+            }
+            val barFillBrush = androidx.compose.runtime.remember(palette.primary, palette.isDark) {
+                Brush.verticalGradient(
+                    listOf(
+                        palette.primary.copy(alpha = 0.88f),
+                        palette.primary.copy(alpha = if (palette.isDark) 0.34f else 0.45f)
+                    )
+                )
+            }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val count = values.size.coerceAtLeast(1)
                 val gridLines = 3
                 for (i in 0..gridLines) {
                     val y = size.height * (i.toFloat() / gridLines.toFloat())
                     drawLine(
-                        color = palette.chartGrid.copy(alpha = 0.55f),
+                        color = palette.chartGrid.copy(alpha = 0.42f),
                         start = Offset(0f, y),
                         end = Offset(size.width, y),
                         strokeWidth = 1.dp.toPx()
@@ -323,7 +332,7 @@ fun WeeklyProgressBarChart(
                 }
 
                 val slotW = size.width / count
-                val barW = min(slotW * 0.44f, 24.dp.toPx())
+                val barW = min(slotW * 0.44f, 22.dp.toPx())
 
                 values.forEachIndexed { idx, (_, raw) ->
                     val cx = slotW * idx + slotW / 2f
@@ -332,28 +341,29 @@ fun WeeklyProgressBarChart(
                     val top = size.height - barH
                     val isLatest = idx == values.lastIndex
 
-                    // Subtle background track
+                    // Subtle background glass track
                     drawRoundRect(
-                        color = palette.trackBg.copy(alpha = 0.45f),
+                        color = palette.trackBg.copy(alpha = 0.40f),
                         topLeft = Offset(cx - barW / 2f, 0f),
                         size = Size(barW, size.height),
                         cornerRadius = CornerRadius(barW / 2f, barW / 2f)
                     )
 
-                    val barBrush = if (raw == 0) {
-                        Brush.verticalGradient(listOf(palette.trackBg, palette.trackBg))
-                    } else if (isLatest) {
-                        Brush.verticalGradient(listOf(palette.primary, palette.inkPink))
+                    if (raw == 0) {
+                        drawRoundRect(
+                            color = palette.trackBg.copy(alpha = 0.7f),
+                            topLeft = Offset(cx - barW / 2f, top),
+                            size = Size(barW, barH),
+                            cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                        )
                     } else {
-                        Brush.verticalGradient(listOf(palette.primary, palette.inkLavender.copy(alpha = 0.55f)))
+                        drawRoundRect(
+                            brush = if (isLatest) latestBrush else barFillBrush,
+                            topLeft = Offset(cx - barW / 2f, top),
+                            size = Size(barW, barH),
+                            cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                        )
                     }
-
-                    drawRoundRect(
-                        brush = barBrush,
-                        topLeft = Offset(cx - barW / 2f, top),
-                        size = Size(barW, barH),
-                        cornerRadius = CornerRadius(barW / 2f, barW / 2f)
-                    )
                 }
             }
         }

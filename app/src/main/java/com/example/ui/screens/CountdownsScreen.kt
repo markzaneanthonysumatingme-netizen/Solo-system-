@@ -66,6 +66,7 @@ import com.example.ui.components.EmptyState
 import com.example.ui.components.glassOutlinedFieldColors
 import com.example.ui.components.GlassDialogSurface
 import com.example.ui.components.LocalUse24HourFormat
+import com.example.ui.components.LiquidGlassFab
 import com.example.ui.components.MinimalCard
 import com.example.ui.components.MinimalChip
 import com.example.ui.components.MinimalTopBar
@@ -118,27 +119,13 @@ fun CountdownsScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .testTag("countdowns_screen")
     ) {
-        MinimalTopBar(
-            title = "Countdowns",
-            onBack = onBack,
-            trailing = {
-                Button(
-                    onClick = { showCreate = true },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.buttonColor, contentColor = AppColors.onButton),
-                    modifier = Modifier.heightIn(min = 48.dp).padding(end = 8.dp).testTag("add_countdown_button")
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("New")
-                }
-            }
-        )
+        Column(modifier = Modifier.fillMaxSize()) {
+            MinimalTopBar(title = "Countdowns", onBack = onBack)
 
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
@@ -152,7 +139,7 @@ fun CountdownsScreen(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (filtered.isEmpty()) {
@@ -254,6 +241,16 @@ fun CountdownsScreen(
                 }
             }
         }
+        }
+
+        LiquidGlassFab(
+            onClick = { showCreate = true },
+            contentDescription = "New countdown",
+            testTag = "add_countdown_button",
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 20.dp)
+        )
     }
 
     if (showCreate || editing != null) {

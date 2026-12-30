@@ -231,7 +231,7 @@ fun HomeScreen(
             start = 18.dp,
             end = 18.dp,
             top = 12.dp,
-            bottom = contentPadding.calculateBottomPadding() + 24.dp
+            bottom = contentPadding.calculateBottomPadding() + 86.dp
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {

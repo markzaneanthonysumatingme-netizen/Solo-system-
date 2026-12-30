@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -59,6 +60,7 @@ import com.example.ui.components.CircularClockTimePickerDialog
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyState
 import com.example.ui.components.GlassDialogSurface
+import com.example.ui.components.LiquidGlassFab
 import com.example.ui.components.MinimalCard
 import com.example.ui.components.MinimalChip
 import com.example.ui.components.PastelBadgePill
@@ -101,32 +103,23 @@ fun TasksScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .testTag("tasks_screen")
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column {
-                Text("Tasks", style = MaterialTheme.typography.headlineMedium, color = AppColors.textPrimary)
-                val openCount = tasks.count { !it.isCompleted && !it.isArchived }
-                Text("$openCount open", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-            }
-            Button(
-                onClick = { showCreate = true },
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.buttonColor, contentColor = AppColors.onButton),
-                modifier = Modifier.heightIn(min = 48.dp).testTag("add_task_button")
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("New")
+                Column {
+                    Text("Tasks", style = MaterialTheme.typography.headlineMedium, color = AppColors.textPrimary)
+                    val openCount = tasks.count { !it.isCompleted && !it.isArchived }
+                    Text("$openCount open", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                }
             }
-        }
 
         // Quick Add Row
         Row(
@@ -178,7 +171,7 @@ fun TasksScreen(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = contentPadding.calculateBottomPadding() + 86.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (filtered.isEmpty()) {
@@ -268,6 +261,16 @@ fun TasksScreen(
                 }
             }
         }
+        }
+
+        LiquidGlassFab(
+            onClick = { showCreate = true },
+            contentDescription = "New task",
+            testTag = "add_task_button",
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = contentPadding.calculateBottomPadding())
+        )
     }
 
     if (showCreate || editingTask != null) {

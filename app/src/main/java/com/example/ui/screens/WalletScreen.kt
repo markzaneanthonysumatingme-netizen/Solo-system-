@@ -58,6 +58,7 @@ import com.example.data.model.WalletTransactionEntity
 import com.example.ui.components.AppProgressBar
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyState
+import com.example.ui.components.LiquidGlassFab
 import com.example.ui.components.MinimalCard
 import com.example.ui.components.MinimalChip
 import com.example.ui.components.MinimalTopBar
@@ -128,33 +129,19 @@ fun WalletScreen(
             .take(5)
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .testTag("wallet_screen")
     ) {
-        MinimalTopBar(
-            title = "Wallet Tracker",
-            onBack = onBack,
-            trailing = {
-                Button(
-                    onClick = { showCreateWallet = true },
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.buttonColor, contentColor = AppColors.onButton),
-                    modifier = Modifier.heightIn(min = 48.dp).padding(end = 8.dp).testTag("add_wallet_button")
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Wallet")
-                }
-            }
-        )
+        Column(modifier = Modifier.fillMaxSize()) {
+            MinimalTopBar(title = "Wallet Tracker", onBack = onBack)
 
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             item {
                 Text(
                     "Manual offline tracker — not linked to any bank account. Each wallet keeps its own currency balance.",
@@ -386,6 +373,16 @@ fun WalletScreen(
                 }
             }
         }
+        }
+
+        LiquidGlassFab(
+            onClick = { showCreateWallet = true },
+            contentDescription = "New wallet",
+            testTag = "add_wallet_button",
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 20.dp)
+        )
     }
 
     if (showCreateWallet || editingWallet != null) {

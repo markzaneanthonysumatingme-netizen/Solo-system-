@@ -201,16 +201,23 @@ fun MinimalTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (onBack != null) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("top_bar_back")) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    tint = AppColors.textPrimary
-                )
+            Surface(
+                shape = CircleShape,
+                color = glassFillColor(baseColor = AppColors.panelBgElevated),
+                border = glassBorderStroke(),
+                modifier = Modifier.padding(end = 10.dp)
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.testTag("top_bar_back")) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = AppColors.textPrimary
+                    )
+                }
             }
         } else {
             Spacer(Modifier.width(8.dp))
@@ -259,7 +266,7 @@ fun EmptyState(
             Spacer(Modifier.height(4.dp))
             Button(
                 onClick = onAction,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.buttonColor, contentColor = AppColors.onButton),
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
@@ -351,17 +358,27 @@ fun LaunchSplashScreen(modifier: Modifier = Modifier) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.system_s_master),
-                contentDescription = "THE SYSTEM logo",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .size(88.dp)
-                    .clip(RoundedCornerShape(22.dp))
-            )
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = glassFillColor(baseColor = AppColors.panelBgElevated),
+                border = glassBorderStroke(),
+                modifier = Modifier.size(96.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(8.dp)) {
+                    Image(
+                        painter = painterResource(id = R.drawable.system_s_master),
+                        contentDescription = "THE SYSTEM logo",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(18.dp))
+                    )
+                }
+            }
             Text(
                 text = "THE SYSTEM",
                 style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
                 color = AppColors.textPrimary
             )
             LinearProgressIndicator(

@@ -413,32 +413,32 @@ fun SleepModeOverlay(
     val elapsedMins = ((nowMs - activeRecord.sleepModeActivatedAt) / 60_000L).toInt().coerceAtLeast(0)
 
     Box(
-        modifier = Modifier.fillMaxSize().background(Color(0xFF050608)).padding(32.dp),
+        modifier = Modifier.fillMaxSize().background(Color(0xFF04060A)).padding(32.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Icon(Icons.Rounded.NightsStay, contentDescription = null, tint = Color(0xFF7FA6E0), modifier = Modifier.size(44.dp))
-            Text("Sleep Mode", style = MaterialTheme.typography.headlineMedium, color = Color(0xFFE5EAF2))
+            Icon(Icons.Rounded.NightsStay, contentDescription = null, tint = Color(0xFF5EEAD4).copy(alpha = 0.85f), modifier = Modifier.size(44.dp))
+            Text("Sleep Mode", style = MaterialTheme.typography.headlineMedium, color = Color(0xFFE6EDF3))
             Text(
                 DateTimeUtils.formatTimeFromMs(nowMs),
                 style = MaterialTheme.typography.displayLarge,
                 fontWeight = FontWeight.Light,
-                color = Color(0xFFF3F6FA)
+                color = Color(0xFFF4F7FA)
             )
             Text(
                 "Elapsed ${DomainCalculators.formatDurationMinutes(elapsedMins)} · estimated",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFF8C97A8)
+                color = Color(0xFF8A95A5)
             )
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = onWakeUp,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE5EAF2), contentColor = Color(0xFF0B0C0F)),
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE6EDF3), contentColor = Color(0xFF06090F)),
                 modifier = Modifier.fillMaxWidth().height(52.dp)
-            ) { Text("Wake Up & Log Sleep") }
+            ) { Text("Wake Up & Log Sleep", fontWeight = FontWeight.SemiBold) }
             TextButton(onClick = onExitWithoutLogging, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Exit without logging", color = Color(0xFF8C97A8))
+                Text("Exit without logging", color = Color(0xFF8A95A5))
             }
         }
     }

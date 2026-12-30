@@ -64,6 +64,7 @@ import com.example.ui.components.CircularClockTimePickerDialog
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyState
 import com.example.ui.components.GlassDialogSurface
+import com.example.ui.components.LiquidGlassFab
 import com.example.ui.components.MinimalCard
 import com.example.ui.components.MinimalChip
 import com.example.ui.components.TimeRangeSelectorRow
@@ -115,21 +116,21 @@ fun CalendarScreen(
         (events.map { it.epochDay } + tasks.filter { !it.isArchived && it.dueEpochDay > 0L }.map { it.dueEpochDay }).toSet()
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .testTag("calendar_screen")
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column {
-                Text("Calendar", style = MaterialTheme.typography.headlineMedium, color = AppColors.textPrimary)
-                Text(DateTimeUtils.formatMonthYear(viewYear, viewMonth), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("Calendar", style = MaterialTheme.typography.headlineMedium, color = AppColors.textPrimary)
+                    Text(DateTimeUtils.formatMonthYear(viewYear, viewMonth), style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                }
                 TextButton(
                     onClick = {
                         selectedDay = today
@@ -138,16 +139,7 @@ fun CalendarScreen(
                     },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) { Text("Today", color = AppColors.primary) }
-                Button(
-                    onClick = { showCreate = true },
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.buttonColor, contentColor = AppColors.onButton),
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("add_event_button")
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Add event", modifier = Modifier.size(18.dp))
-                }
             }
-        }
 
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
@@ -161,7 +153,7 @@ fun CalendarScreen(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = contentPadding.calculateBottomPadding() + 86.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (mode == CalendarMode.MONTH) {
@@ -342,6 +334,16 @@ fun CalendarScreen(
                 }
             }
         }
+        }
+
+        LiquidGlassFab(
+            onClick = { showCreate = true },
+            contentDescription = "Add event",
+            testTag = "add_event_button",
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = contentPadding.calculateBottomPadding())
+        )
     }
 
     if (showCreate || editingEvent != null) {

@@ -80,6 +80,7 @@ import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyState
 import com.example.ui.components.GlassDialogSurface
 import com.example.ui.components.LocalUse24HourFormat
+import com.example.ui.components.LiquidGlassFab
 import com.example.ui.components.MinimalCard
 import com.example.ui.components.MinimalChip
 import com.example.ui.components.MinimalTopBar
@@ -138,36 +139,19 @@ fun AlarmsScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .testTag("alarms_screen")
     ) {
-        MinimalTopBar(
-            title = "Alarms",
-            onBack = onBack,
-            trailing = {
-                Button(
-                    onClick = { editing = null; showCreate = true },
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.buttonColor, contentColor = AppColors.onButton),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .padding(end = 8.dp)
-                        .testTag("add_alarm_button")
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Alarm")
-                }
-            }
-        )
+        Column(modifier = Modifier.fillMaxSize()) {
+            MinimalTopBar(title = "Alarms", onBack = onBack)
 
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             // Next Alarm Summary Card
             item {
                 MinimalCard {
@@ -331,6 +315,16 @@ fun AlarmsScreen(
                 }
             }
         }
+        }
+
+        LiquidGlassFab(
+            onClick = { editing = null; showCreate = true },
+            contentDescription = "New alarm",
+            testTag = "add_alarm_button",
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 20.dp)
+        )
     }
 
     if (showCreate) {

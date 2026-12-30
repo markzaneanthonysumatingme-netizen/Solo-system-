@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -50,16 +51,16 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.AppColors
 import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.viewmodel.AppTab
-import kotlin.math.roundToInt
 
 /**
- * Floating rounded bottom navigation bar with a single smoothly moving, subtly stretching active pill.
- * Uses centralized AppColors (`dockBg`, `navActiveIndicator`, `primary`, `borderSubtle`).
+ * Floating Dark Liquid Glass capsule navigation bar.
+ *
+ * Performance: The stretching active pill is laid out once at 1-slot width and driven
+ * exclusively through GPU [graphicsLayer] `translationX` + `scaleX` (zero relayout per frame).
  */
 @Composable
 fun FluidFloatingBottomBar(
@@ -70,6 +71,7 @@ fun FluidFloatingBottomBar(
     modifier: Modifier = Modifier
 ) {
     val palette = AppColors
+    val isDark = palette.isDark
     val reducedMotion = LocalReducedMotion.current
     val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
     var previousIndex by remember { mutableIntStateOf(selectedIndex) }
@@ -99,70 +101,70 @@ fun FluidFloatingBottomBar(
 
     if (previousIndex != selectedIndex) previousIndex = selectedIndex
 
+    val dockShape = RoundedCornerShape(32.dp)
+    val pillShape = RoundedCornerShape(26.dp)
+
+    val pillFillBrush = remember(palette.primary, isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                palette.primary.copy(alpha = if (isDark) 0.24f else 0.16f),
+                palette.primary.copy(alpha = if (isDark) 0.10f else 0.07f)
+            )
+        )
+    }
+    val pillRimColor = remember(palette.primary, isDark) {
+        palette.primary.copy(alpha = if (isDark) 0.42f else 0.28f)
+    }
+    val dockBorder = glassBorderStroke()
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        val dockShape = RoundedCornerShape(28.dp)
         Surface(
             color = glassFillColor(baseColor = palette.dockBg, isDock = true),
             shape = dockShape,
-            border = glassBorderStroke(),
+            border = dockBorder,
             modifier = Modifier
                 .fillMaxWidth()
                 .shadow(
-                    elevation = if (palette.isDark) 12.dp else 10.dp,
+                    elevation = if (isDark) 14.dp else 10.dp,
                     shape = dockShape,
-                    ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.40f else 0.08f),
-                    spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.40f else 0.08f)
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.50f else 0.09f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.50f else 0.09f)
                 )
         ) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(64.dp)
-                    .glassSpecularSheen(palette.isDark, strength = 0.85f)
+                    .glassSpecularSheen(isDark, strength = 0.90f)
                     .padding(horizontal = 6.dp, vertical = 6.dp)
             ) {
-                val totalWidthPx = constraints.maxWidth.toFloat()
                 val slotCount = tabs.size.coerceAtLeast(1)
-                val slotWidthPx = totalWidthPx / slotCount
+                val slotWidthPx = constraints.maxWidth.toFloat() / slotCount
+                val slotWidthDp = with(LocalDensity.current) { slotWidthPx.toDp() }
 
-                val pillLeftPx = animatedStart.coerceIn(0f, slotCount.toFloat()) * slotWidthPx
-                val pillRightPx = animatedEnd.coerceIn(0f, slotCount.toFloat()) * slotWidthPx
-                val pillWidthDp = with(LocalDensity.current) {
-                    (pillRightPx - pillLeftPx).coerceAtLeast(slotWidthPx * 0.65f).toDp()
-                }
-
-                // Single continuous sliding frosted pill indicator
-                Surface(
-                    color = Color.Transparent,
-                    shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(
-                        width = 0.8.dp,
-                        color = palette.primary.copy(alpha = if (palette.isDark) 0.36f else 0.24f)
-                    ),
+                // GPU-only sliding/stretching glass active pill indicator (zero per-frame relayout)
+                Box(
                     modifier = Modifier
-                        .offset { IntOffset(pillLeftPx.roundToInt(), 0) }
-                        .width(pillWidthDp)
+                        .width(slotWidthDp)
                         .fillMaxHeight()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        palette.primary.copy(alpha = if (palette.isDark) 0.24f else 0.15f),
-                                        palette.primary.copy(alpha = if (palette.isDark) 0.11f else 0.07f)
-                                    )
-                                )
-                            )
-                    )
-                }
+                        .graphicsLayer {
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                            val clampedStart = animatedStart.coerceIn(0f, slotCount.toFloat())
+                            val clampedEnd = animatedEnd.coerceIn(0f, slotCount.toFloat())
+                            val span = (clampedEnd - clampedStart).coerceAtLeast(0.68f)
+                            translationX = clampedStart * slotWidthPx
+                            scaleX = span
+                        }
+                        .clip(pillShape)
+                        .background(pillFillBrush)
+                        .border(BorderStroke(0.85.dp, pillRimColor), pillShape)
+                )
 
                 Row(
                     modifier = Modifier.fillMaxSize(),
@@ -182,7 +184,7 @@ fun FluidFloatingBottomBar(
                             label = "nav_tint_${tab.name}"
                         )
                         val iconScale by animateFloatAsState(
-                            targetValue = if (isSelected && !reducedMotion) 1.05f else 1f,
+                            targetValue = if (isSelected && !reducedMotion) 1.06f else 1f,
                             animationSpec = if (reducedMotion) tween(0) else FluidMotion.snappySpring,
                             label = "nav_scale_${tab.name}"
                         )
@@ -191,8 +193,8 @@ fun FluidFloatingBottomBar(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .clip(RoundedCornerShape(18.dp))
-                                .fluidPressScale(interactionSource, pressedScale = 0.94f)
+                                .clip(RoundedCornerShape(24.dp))
+                                .fluidPressScale(interactionSource, pressedScale = 0.93f)
                                 .clickable(
                                     interactionSource = interactionSource,
                                     indication = null,

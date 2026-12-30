@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -59,6 +60,7 @@ import com.example.ui.components.AppProgressBar
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyState
 import com.example.ui.components.GlassDialogSurface
+import com.example.ui.components.LiquidGlassFab
 import com.example.ui.components.MinimalCard
 import com.example.ui.components.MinimalChip
 import com.example.ui.components.MinimalTopBar
@@ -88,27 +90,13 @@ fun PersonalGoalsScreen(
         goals.filter { !it.isArchived && it.isCompleted == showCompleted }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .testTag("goals_screen")
     ) {
-        MinimalTopBar(
-            title = "Personal Goals",
-            onBack = onBack,
-            trailing = {
-                Button(
-                    onClick = { showCreate = true },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.buttonColor, contentColor = AppColors.onButton),
-                    modifier = Modifier.heightIn(min = 48.dp).padding(end = 8.dp)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("New")
-                }
-            }
-        )
+        Column(modifier = Modifier.fillMaxSize()) {
+            MinimalTopBar(title = "Personal Goals", onBack = onBack)
 
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MinimalChip("Active", !showCompleted, { showCompleted = false }, Modifier.weight(1f))
@@ -118,7 +106,7 @@ fun PersonalGoalsScreen(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (filtered.isEmpty()) {
@@ -233,6 +221,16 @@ fun PersonalGoalsScreen(
                 }
             }
         }
+        }
+
+        LiquidGlassFab(
+            onClick = { showCreate = true },
+            contentDescription = "New goal",
+            testTag = "add_goal_button",
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 20.dp)
+        )
     }
 
     if (showCreate || editing != null) {

@@ -68,6 +68,7 @@ import com.example.ui.components.CircularClockTimePickerDialog
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyState
 import com.example.ui.components.GlassDialogSurface
+import com.example.ui.components.LiquidGlassFab
 import com.example.ui.components.MinimalCard
 import com.example.ui.components.MinimalChip
 import com.example.ui.components.PastelBadgePill
@@ -106,32 +107,23 @@ fun HabitsScreen(
     val activeToday = remember(habits, todayDow) { habits.filter { !it.isPaused && DateTimeUtils.isScheduledOnDay(it.repeatDaysCsv, todayDow) } }
     val doneTodayCount = remember(activeToday, logPairs, today) { activeToday.count { logPairs.contains(it.id to today) } }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .testTag("habits_screen")
     ) {
-        // Header
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column {
-                Text("Habits", style = MaterialTheme.typography.headlineMedium, color = AppColors.textPrimary)
-                Text("$doneTodayCount/${activeToday.size} done today", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-            }
-            Button(
-                onClick = { showCreate = true },
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.buttonColor, contentColor = AppColors.onButton),
-                modifier = Modifier.heightIn(min = 48.dp).testTag("add_habit_button")
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("New")
+                Column {
+                    Text("Habits", style = MaterialTheme.typography.headlineMedium, color = AppColors.textPrimary)
+                    Text("$doneTodayCount/${activeToday.size} done today", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                }
             }
-        }
 
         // Mode switcher
         Row(
@@ -152,7 +144,7 @@ fun HabitsScreen(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = contentPadding.calculateBottomPadding() + 86.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Summary stats
@@ -378,6 +370,16 @@ fun HabitsScreen(
                 }
             }
         }
+        }
+
+        LiquidGlassFab(
+            onClick = { showCreate = true },
+            contentDescription = "New habit",
+            testTag = "add_habit_button",
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = contentPadding.calculateBottomPadding())
+        )
     }
 
     if (showCreate || editingHabit != null) {

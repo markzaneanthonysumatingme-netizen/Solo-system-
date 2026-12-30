@@ -23,17 +23,17 @@ import com.example.ui.theme.LocalReducedMotion
  * Respects Android reduced-motion settings automatically via [LocalReducedMotion].
  */
 object FluidMotion {
-    const val SMALL_INTERACTION_MS = 200
-    const val CARD_EXPAND_MS = 280
-    const val NAV_TRANSITION_MS = 340
-    const val LARGE_TRANSITION_MS = 400
+    const val SMALL_INTERACTION_MS = 160
+    const val CARD_EXPAND_MS = 220
+    const val NAV_TRANSITION_MS = 230
+    const val LARGE_TRANSITION_MS = 280
 
     val smoothEasing = FastOutSlowInEasing
 
-    val snappySpring = spring<Float>(dampingRatio = 0.80f, stiffness = 460f)
-    val navSpring = spring<Float>(dampingRatio = 0.82f, stiffness = 360f)
-    val trailingEdgeSpring = spring<Float>(dampingRatio = 0.84f, stiffness = 240f)
-    val leadingEdgeSpring = spring<Float>(dampingRatio = 0.78f, stiffness = 480f)
+    val snappySpring = spring<Float>(dampingRatio = 0.82f, stiffness = 520f)
+    val navSpring = spring<Float>(dampingRatio = 0.84f, stiffness = 420f)
+    val trailingEdgeSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 300f)
+    val leadingEdgeSpring = spring<Float>(dampingRatio = 0.80f, stiffness = 560f)
 }
 
 /**

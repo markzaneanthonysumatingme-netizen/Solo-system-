@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.PlannerEventEntity
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyState
+import com.example.ui.components.LiquidGlassFab
 import com.example.ui.components.MinimalCard
 import com.example.ui.components.MinimalChip
 import com.example.ui.components.MinimalTopBar
@@ -91,27 +93,13 @@ fun PlannerScreen(
         filtered.sortedWith(compareBy({ it.epochDay }, { !it.isAllDay }, { it.startHour }, { it.startMinute }))
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .testTag("planner_screen")
     ) {
-        MinimalTopBar(
-            title = "Planner",
-            onBack = onBack,
-            trailing = {
-                Button(
-                    onClick = { showCreate = true },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.buttonColor, contentColor = AppColors.onButton),
-                    modifier = Modifier.heightIn(min = 48.dp).padding(end = 8.dp)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add")
-                }
-            }
-        )
+        Column(modifier = Modifier.fillMaxSize()) {
+            MinimalTopBar(title = "Planner", onBack = onBack)
 
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
@@ -163,7 +151,7 @@ fun PlannerScreen(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (visibleEvents.isEmpty()) {
@@ -216,6 +204,16 @@ fun PlannerScreen(
                 }
             }
         }
+        }
+
+        LiquidGlassFab(
+            onClick = { showCreate = true },
+            contentDescription = "Add activity",
+            testTag = "add_planner_button",
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 20.dp)
+        )
     }
 
     if (showCreate || editing != null) {

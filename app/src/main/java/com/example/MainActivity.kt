@@ -19,6 +19,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -85,8 +86,10 @@ import com.example.ui.components.AppToastBanner
 import com.example.ui.components.AvatarPickerDialog
 import com.example.ui.components.FluidFloatingBottomBar
 import com.example.ui.components.LaunchSplashScreen
+import com.example.ui.components.LiquidGlassFab
 import com.example.ui.components.LocalUse24HourFormat
 import com.example.ui.components.PasscodeLockScreen
+import com.example.ui.components.QuickAddGlassSheet
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.glassBorderStroke
 import com.example.ui.components.glassFillColor
@@ -318,6 +321,7 @@ private fun SystemAppShell(
     val timerState by viewModel.timerState.collectAsStateWithLifecycle()
 
     var showAvatarPicker by remember { mutableStateOf(false) }
+    var showQuickActions by remember { mutableStateOf(false) }
 
     val avatarPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -599,7 +603,8 @@ private fun SystemAppShell(
                                 targetState = selectedTab,
                                 transitionSpec = {
                                     if (reducedMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                                    else fadeIn(tween(180)) togetherWith fadeOut(tween(130))
+                                    else (fadeIn(tween(170)) + scaleIn(tween(170), initialScale = 0.985f)) togetherWith
+                                        fadeOut(tween(120))
                                 },
                                 label = "main_tab"
                             ) { tab ->
@@ -680,6 +685,17 @@ private fun SystemAppShell(
                                 }
                             }
 
+                            if (selectedTab == AppTab.HOME) {
+                                LiquidGlassFab(
+                                    onClick = { showQuickActions = true },
+                                    contentDescription = "Quick actions",
+                                    testTag = "home_quick_actions_fab",
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(end = 18.dp, bottom = if (useRail) 24.dp else 92.dp)
+                                )
+                            }
+
                             if (!useRail) {
                                 FluidFloatingBottomBar(
                                     tabs = tabs,
@@ -700,6 +716,14 @@ private fun SystemAppShell(
             modifier = Modifier.align(Alignment.TopCenter)
         )
         }
+    }
+
+    if (showQuickActions) {
+        QuickAddGlassSheet(
+            onDismiss = { showQuickActions = false },
+            onNavigateTab = viewModel::selectTab,
+            onOpenSecondary = viewModel::openSecondary
+        )
     }
 
     if (showAvatarPicker) {
