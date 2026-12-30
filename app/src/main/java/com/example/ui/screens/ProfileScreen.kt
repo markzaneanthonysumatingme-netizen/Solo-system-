@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -108,7 +107,6 @@ fun ProfileScreen(
     onChangeAvatar: () -> Unit,
     onGoogleSignIn: (Context) -> Unit,
     onGoogleSignOut: (Context) -> Unit,
-    onLinkPhone: () -> Unit = {},
     onSyncNow: () -> Unit,
     onClearAuthMessages: () -> Unit,
     onLoadCloudStatusIfNeeded: () -> Unit,
@@ -185,7 +183,6 @@ fun ProfileScreen(
                 syncState = syncState,
                 onSignIn = { onGoogleSignIn(context) },
                 onSignOut = { onGoogleSignOut(context) },
-                onLinkPhone = onLinkPhone,
                 onSyncNow = onSyncNow,
                 onDismissMessage = onClearAuthMessages
             )
@@ -828,7 +825,6 @@ private fun GoogleAccountCard(
     syncState: SyncUiState,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
-    onLinkPhone: () -> Unit,
     onSyncNow: () -> Unit,
     onDismissMessage: () -> Unit
 ) {
@@ -870,13 +866,8 @@ private fun GoogleAccountCard(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val fallbackLabel = when {
-                        account.displayName.isNotBlank() -> account.displayName
-                        account.email.isNotBlank() -> "System Account"
-                        account.phoneNumber.isNotBlank() -> "Phone Account"
-                        else -> "System Account"
-                    }
-                    val initial = (account.displayName.ifBlank { account.email.ifBlank { account.phoneNumber } })
+                    val fallbackLabel = account.displayName.ifBlank { "System Account" }
+                    val initial = (account.displayName.ifBlank { account.email })
                         .trim()
                         .firstOrNull { it.isLetterOrDigit() }
                         ?.uppercase()
@@ -914,11 +905,10 @@ private fun GoogleAccountCard(
                                 textColor = AppColors.inkMint
                             )
                         }
-                        val secondaryIdentifier = account.email.ifBlank { account.phoneNumber }
-                        if (secondaryIdentifier.isNotBlank()) {
+                        if (account.email.isNotBlank()) {
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = secondaryIdentifier,
+                                text = account.email,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = AppColors.textSecondary,
                                 maxLines = 1,
@@ -926,19 +916,9 @@ private fun GoogleAccountCard(
                                 modifier = Modifier.testTag("google_account_email")
                             )
                         }
-                        if (account.email.isNotBlank() && account.phoneNumber.isNotBlank()) {
-                            Text(
-                                text = account.phoneNumber,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AppColors.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("account_linked_phone")
-                            )
-                        }
                     }
                 }
-                if (account.providerIds.isNotEmpty()) {
+                if ("google.com" in account.providerIds || "password" in account.providerIds) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -948,9 +928,6 @@ private fun GoogleAccountCard(
                         }
                         if ("password" in account.providerIds) {
                             PastelBadgePill("Email", AppColors.pastelLavender, AppColors.inkLavender)
-                        }
-                        if ("phone" in account.providerIds) {
-                            PastelBadgePill("Phone", AppColors.pastelMint, AppColors.inkMint)
                         }
                     }
                 }
@@ -1112,27 +1089,6 @@ private fun GoogleAccountCard(
                     }
                 }
             } else {
-                if ("phone" !in account.providerIds) {
-                    OutlinedButton(
-                        onClick = onLinkPhone,
-                        enabled = !authState.isBusy,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, AppColors.borderSubtle),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("link_phone_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Phone,
-                            contentDescription = null,
-                            tint = AppColors.textPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Link phone number", color = AppColors.textPrimary)
-                    }
-                }
                 OutlinedButton(
                     onClick = onSignOut,
                     enabled = !authState.isBusy,

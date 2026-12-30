@@ -94,11 +94,7 @@ import com.example.ui.components.glassSpecularSheen
 import com.example.ui.screens.AccountSecurityScreen
 import com.example.ui.screens.AlarmsScreen
 import com.example.ui.screens.AppearanceSettingsScreen
-import androidx.compose.ui.window.Dialog
-import com.example.data.auth.AuthScreenStep
 import com.example.ui.screens.AuthScreen
-import com.example.ui.screens.OtpVerificationCard
-import com.example.ui.screens.PhoneEntryCard
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.CountdownsScreen
 import com.example.ui.screens.GeneralSettingsScreen
@@ -151,7 +147,6 @@ class MainActivity : ComponentActivity() {
             val authUiState by viewModel.authUiState.collectAsStateWithLifecycle()
             val authScreenStep by viewModel.authScreenStep.collectAsStateWithLifecycle()
             val emailAuthState by viewModel.emailAuthState.collectAsStateWithLifecycle()
-            val phoneAuthState by viewModel.phoneAuthState.collectAsStateWithLifecycle()
             val isGuestSession by viewModel.isGuestSession.collectAsStateWithLifecycle()
             val profile by viewModel.profile.collectAsStateWithLifecycle()
             val customThemes by viewModel.customThemes.collectAsStateWithLifecycle()
@@ -229,10 +224,8 @@ class MainActivity : ComponentActivity() {
                                 authState = authUiState,
                                 step = authScreenStep,
                                 emailState = emailAuthState,
-                                phoneState = phoneAuthState,
                                 onContinueWithGoogle = viewModel::signInWithGoogle,
                                 onOpenEmailAuth = viewModel::openEmailAuth,
-                                onOpenPhoneAuth = viewModel::openPhoneAuth,
                                 onBackToChoice = viewModel::backToAuthChoice,
                                 onEmailChange = viewModel::updateEmailInput,
                                 onPasswordChange = viewModel::updatePasswordInput,
@@ -240,14 +233,6 @@ class MainActivity : ComponentActivity() {
                                 onSubmitEmailAuth = viewModel::submitEmailAuth,
                                 onResetEmailPassword = viewModel::sendEmailPasswordReset,
                                 onDismissEmailMessage = viewModel::clearEmailAuthMessages,
-                                onSelectCountry = viewModel::selectPhoneCountry,
-                                onPhoneInputChange = viewModel::updatePhoneInput,
-                                onSendPhoneOtp = { ctx -> viewModel.sendPhoneOtp(ctx, isResend = false) },
-                                onOtpChange = viewModel::updateOtpInput,
-                                onVerifyPhoneOtp = viewModel::verifyPhoneOtp,
-                                onResendPhoneOtp = { ctx -> viewModel.sendPhoneOtp(ctx, isResend = true) },
-                                onBackToPhoneEntry = viewModel::backToPhoneEntry,
-                                onDismissPhoneMessage = viewModel::clearPhoneAuthMessages,
                                 onContinueWithoutAccount = viewModel::continueWithoutAccount,
                                 onDismissMessage = viewModel::clearAuthMessages
                             )
@@ -677,7 +662,6 @@ private fun SystemAppShell(
                                         onChangeAvatar = { showAvatarPicker = true },
                                         onGoogleSignIn = viewModel::signInWithGoogle,
                                         onGoogleSignOut = viewModel::signOutGoogle,
-                                        onLinkPhone = viewModel::openLinkPhoneDialog,
                                         onSyncNow = viewModel::syncNow,
                                         onClearAuthMessages = viewModel::clearAuthMessages,
                                         onLoadCloudStatusIfNeeded = { viewModel.refreshCloudBackupStatus(force = false) },
@@ -715,35 +699,6 @@ private fun SystemAppShell(
             message = toastMessage,
             modifier = Modifier.align(Alignment.TopCenter)
         )
-        }
-    }
-
-    val isLinkPhoneDialogOpen by viewModel.isLinkPhoneDialogOpen.collectAsStateWithLifecycle()
-    val linkPhoneStep by viewModel.linkPhoneStep.collectAsStateWithLifecycle()
-    val phoneAuthState by viewModel.phoneAuthState.collectAsStateWithLifecycle()
-    if (isLinkPhoneDialogOpen) {
-        Dialog(onDismissRequest = viewModel::dismissLinkPhoneDialog) {
-            if (linkPhoneStep == AuthScreenStep.PHONE_OTP) {
-                OtpVerificationCard(
-                    state = phoneAuthState,
-                    onOtpChange = viewModel::updateOtpInput,
-                    onVerify = viewModel::verifyPhoneOtp,
-                    onResend = { ctx -> viewModel.sendPhoneOtp(ctx, isResend = true) },
-                    onDismissError = viewModel::clearPhoneAuthMessages,
-                    onBack = viewModel::backToPhoneEntry
-                )
-            } else {
-                PhoneEntryCard(
-                    state = phoneAuthState,
-                    title = "Link phone number",
-                    subtitle = "Verify a phone number to add it to your currently signed-in System account.",
-                    onSelectCountry = viewModel::selectPhoneCountry,
-                    onPhoneInputChange = viewModel::updatePhoneInput,
-                    onContinue = { ctx -> viewModel.sendPhoneOtp(ctx, isResend = false) },
-                    onDismissError = viewModel::clearPhoneAuthMessages,
-                    onBack = viewModel::dismissLinkPhoneDialog
-                )
-            }
         }
     }
 

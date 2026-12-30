@@ -40,7 +40,6 @@ data class GoogleAccountInfo(
     val uid: String,
     val displayName: String,
     val email: String,
-    val phoneNumber: String = "",
     val providerIds: Set<String> = emptySet()
 )
 
@@ -90,9 +89,6 @@ object GoogleAuthManager {
         val resolvedEmail = email?.takeIf { it.isNotBlank() }
             ?: providerData.firstOrNull { !it.email.isNullOrBlank() }?.email
             ?: ""
-        val resolvedPhone = phoneNumber?.takeIf { it.isNotBlank() }
-            ?: providerData.firstOrNull { !it.phoneNumber.isNullOrBlank() }?.phoneNumber
-            ?: ""
         val providers = providerData
             .mapNotNull { it.providerId.takeIf { id -> id.isNotBlank() && id != "firebase" } }
             .toSet()
@@ -100,7 +96,6 @@ object GoogleAuthManager {
             uid = uid,
             displayName = resolvedName,
             email = resolvedEmail,
-            phoneNumber = resolvedPhone,
             providerIds = providers
         )
     }

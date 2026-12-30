@@ -15,6 +15,20 @@ import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+enum class AuthScreenStep {
+    CHOICE,
+    EMAIL
+}
+
+data class EmailAuthUiState(
+    val email: String = "",
+    val password: String = "",
+    val isCreateMode: Boolean = false,
+    val isBusy: Boolean = false,
+    val errorMessage: String? = null,
+    val statusMessage: String? = null
+)
+
 sealed interface EmailAuthResult {
     data class Success(val account: GoogleAccountInfo) : EmailAuthResult
     data class Error(val message: String) : EmailAuthResult

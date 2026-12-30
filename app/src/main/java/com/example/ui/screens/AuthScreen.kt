@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,28 +63,24 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.auth.AuthScreenStep
-import com.example.data.auth.CountryDialCode
 import com.example.data.auth.EmailAuthUiState
 import com.example.data.auth.GoogleAuthManager
 import com.example.data.auth.GoogleAuthUiState
-import com.example.data.auth.PhoneAuthUiState
 import com.example.ui.components.AmbientGlassBackdrop
 import com.example.ui.components.GlassSurfaceCard
 import com.example.ui.theme.AppColors
 
 /**
- * Unified dark frosted-glass authentication screen supporting Google, Email/Password,
- * and Phone Number (SMS OTP) authentication via Firebase Authentication.
+ * Unified dark frosted-glass authentication screen supporting Google and Email/Password
+ * authentication via Firebase Authentication.
  */
 @Composable
 fun AuthScreen(
     authState: GoogleAuthUiState,
     step: AuthScreenStep,
     emailState: EmailAuthUiState,
-    phoneState: PhoneAuthUiState,
     onContinueWithGoogle: (Context) -> Unit,
     onOpenEmailAuth: () -> Unit,
-    onOpenPhoneAuth: () -> Unit,
     onBackToChoice: () -> Unit,
     onEmailChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
@@ -93,14 +88,6 @@ fun AuthScreen(
     onSubmitEmailAuth: (Context) -> Unit,
     onResetEmailPassword: (Context) -> Unit,
     onDismissEmailMessage: () -> Unit,
-    onSelectCountry: (CountryDialCode) -> Unit,
-    onPhoneInputChange: (String) -> Unit,
-    onSendPhoneOtp: (Context) -> Unit,
-    onOtpChange: (String) -> Unit,
-    onVerifyPhoneOtp: (Context) -> Unit,
-    onResendPhoneOtp: (Context) -> Unit,
-    onBackToPhoneEntry: () -> Unit,
-    onDismissPhoneMessage: () -> Unit,
     onContinueWithoutAccount: () -> Unit,
     onDismissMessage: () -> Unit
 ) {
@@ -327,33 +314,6 @@ fun AuthScreen(
                                 )
                             }
 
-                            OutlinedButton(
-                                onClick = {
-                                    isOnline = GoogleAuthManager.hasActiveNetwork(context)
-                                    onOpenPhoneAuth()
-                                },
-                                enabled = !authState.isBusy,
-                                shape = RoundedCornerShape(16.dp),
-                                border = BorderStroke(1.dp, AppColors.borderSubtle),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 52.dp)
-                                    .testTag("auth_continue_phone_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Phone,
-                                    contentDescription = null,
-                                    tint = AppColors.textPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = "Continue with phone",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = AppColors.textPrimary
-                                )
-                            }
-
                             TextButton(
                                 onClick = onContinueWithoutAccount,
                                 enabled = !authState.isBusy,
@@ -388,28 +348,6 @@ fun AuthScreen(
                         onForgotPassword = { onResetEmailPassword(context) },
                         onDismissError = onDismissEmailMessage,
                         onBack = onBackToChoice
-                    )
-                }
-
-                AuthScreenStep.PHONE_ENTRY -> {
-                    PhoneEntryCard(
-                        state = phoneState,
-                        onSelectCountry = onSelectCountry,
-                        onPhoneInputChange = onPhoneInputChange,
-                        onContinue = onSendPhoneOtp,
-                        onDismissError = onDismissPhoneMessage,
-                        onBack = onBackToChoice
-                    )
-                }
-
-                AuthScreenStep.PHONE_OTP -> {
-                    OtpVerificationCard(
-                        state = phoneState,
-                        onOtpChange = onOtpChange,
-                        onVerify = onVerifyPhoneOtp,
-                        onResend = onResendPhoneOtp,
-                        onDismissError = onDismissPhoneMessage,
-                        onBack = onBackToPhoneEntry
                     )
                 }
             }
