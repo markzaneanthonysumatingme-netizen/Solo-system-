@@ -5,10 +5,13 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.auth.AccountProfileSeparationStore
 import com.example.data.auth.AuthScreenStep
 import com.example.data.auth.EmailAuthManager
 import com.example.data.auth.EmailAuthResult
 import com.example.data.auth.EmailAuthUiState
+import com.example.data.auth.ProfileIdentitySnapshot
+import com.example.data.auth.GoogleAccountInfo
 import com.example.data.auth.GoogleAuthManager
 import com.example.data.auth.GoogleAuthManager.toGoogleAccountInfo
 import com.example.data.auth.GoogleAuthResult
@@ -95,6 +98,8 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Exact 5 primary tabs required by THE SYSTEM 4.0 Part 1. */
@@ -329,6 +334,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private var syncObserverJob: Job? = null
 
+    private val profileSeparationStore = AccountProfileSeparationStore(application)
+    private val authTransitionMutex = Mutex()
+
     private var lastObservedAuthUid: String? = null
     private var firebaseAuth: FirebaseAuth? = null
     private val authStateListener = FirebaseAuth.AuthStateListener { auth ->
@@ -340,13 +348,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (account != null) {
             _isGuestSession.value = false
-        }
-        _authUiState.update { current ->
-            current.copy(account = account)
-        }
-        _isAuthChecked.value = true
-        if (_isInitialized.value) {
-            syncManager.startForAccount(account)
+            _authUiState.update { current ->
+                current.copy(account = account)
+            }
+            _isAuthChecked.value = true
+            if (_isInitialized.value) {
+                activateSignedInAccount(account)
+            }
+        } else {
+            _authUiState.update { current ->
+                current.copy(account = null)
+            }
+            _isAuthChecked.value = true
+            syncManager.stop()
         }
     }
 
@@ -385,7 +399,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             SystemAlarmScheduler.scheduleAll(getApplication(), prof)
             _isInitialized.value = true
             refreshWidget()
-            syncManager.startForAccount(_authUiState.value.account)
+            val initialAcc = _authUiState.value.account
+            if (initialAcc != null) {
+                activateSignedInAccount(initialAcc)
+            } else {
+                syncManager.stop()
+            }
             startSyncChangeObserver()
         }
     }
@@ -502,10 +521,70 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             .apply()
     }
 
+    private fun activateSignedInAccount(account: GoogleAccountInfo) {
+        viewModelScope.launch {
+            authTransitionMutex.withLock {
+                val currentProfile = repository.getProfileOnce() ?: repository.ensureInitialized()
+                val previousOwner = syncManager.getCurrentLocalOwnerUid()
+                val replacement = profileSeparationStore.transitionToAccountIdentity(
+                    currentProfile = currentProfile,
+                    incomingAccount = account,
+                    previousOwnerUid = previousOwner
+                )
+                if (replacement != null) {
+                    repository.updateProfile { replacement.applyTo(it) }
+                }
+                syncManager.startForAccount(account)
+            }
+        }
+    }
+
     fun continueWithoutAccount() {
-        _authUiState.update { it.copy(errorMessage = null, statusMessage = null) }
-        _isGuestSession.value = true
-        SoundManager.playInteraction(SoundInteractionType.BUTTON)
+        if (_authUiState.value.isBusy) return
+        viewModelScope.launch {
+            authTransitionMutex.withLock {
+                val activeAccount = _authUiState.value.account ?: firebaseAuth?.currentUser.toGoogleAccountInfo()
+                val outgoingOwnerUid = activeAccount?.uid?.takeIf { it.isNotBlank() }
+                    ?: syncManager.getCurrentLocalOwnerUid()
+
+                if (activeAccount != null) {
+                    val beforeSignOutProfile = repository.getProfileOnce()
+                    if (beforeSignOutProfile != null && !profileSeparationStore.isGuestModeActive()) {
+                        profileSeparationStore.saveAccountIdentity(
+                            activeAccount.uid,
+                            ProfileIdentitySnapshot.fromProfile(beforeSignOutProfile)
+                        )
+                    }
+                    syncManager.flushBeforeSignOut()
+                    syncManager.stop()
+                    GoogleAuthManager.signOut(getApplication())
+                    lastObservedAuthUid = null
+                    _cloudBackupState.value = CloudBackupUiState()
+                    _authScreenStep.value = AuthScreenStep.CHOICE
+                    _emailAuthState.value = EmailAuthUiState()
+                } else {
+                    syncManager.stop()
+                }
+
+                val currentProfile = repository.getProfileOnce() ?: repository.ensureInitialized()
+                val guestIdentity = profileSeparationStore.transitionToGuestIdentity(
+                    currentProfile = currentProfile,
+                    outgoingOwnerUid = outgoingOwnerUid
+                )
+                repository.updateProfile { guestIdentity.applyTo(it) }
+
+                _authUiState.update {
+                    it.copy(
+                        account = null,
+                        isBusy = false,
+                        errorMessage = null,
+                        statusMessage = null
+                    )
+                }
+                _isGuestSession.value = true
+                SoundManager.playInteraction(SoundInteractionType.BUTTON)
+            }
+        }
     }
 
     fun signInWithGoogle(activityContext: Context) {
@@ -566,9 +645,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _authUiState.update {
                 it.copy(isBusy = true, errorMessage = null, statusMessage = null)
             }
+            val signingOutUid = _authUiState.value.account?.uid?.takeIf { it.isNotBlank() }
+                ?: syncManager.getCurrentLocalOwnerUid()
             // Flush any pending local changes to Firestore before detaching auth session.
             syncManager.flushBeforeSignOut()
             syncManager.stop()
+            val currentProfile = repository.getProfileOnce()
+            if (currentProfile != null && signingOutUid.isNotBlank() && !profileSeparationStore.isGuestModeActive()) {
+                profileSeparationStore.saveAccountIdentity(
+                    signingOutUid,
+                    ProfileIdentitySnapshot.fromProfile(currentProfile)
+                )
+            }
             val warning = GoogleAuthManager.signOut(context)
             _isGuestSession.value = false
             _authScreenStep.value = AuthScreenStep.CHOICE

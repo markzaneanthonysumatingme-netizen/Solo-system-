@@ -269,6 +269,8 @@ class AccountSyncManager(
         }
     }
 
+    fun getCurrentLocalOwnerUid(): String = getLocalOwnerUid()
+
     fun onCloudBackupManuallyRestored(restoredJson: String) {
         val uid = activeAccount?.uid ?: return
         val remoteMeta = BackupManager.extractSyncMeta(restoredJson)

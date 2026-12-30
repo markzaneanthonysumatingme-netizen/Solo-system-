@@ -156,8 +156,10 @@ fun ProfileScreen(
                         if (profile.username.isNotBlank()) {
                             Text("@${profile.username}", style = MaterialTheme.typography.bodySmall, color = AppColors.primary)
                         }
-                        if (profile.email.isNotBlank()) {
+                        if (authState.account != null && profile.email.isNotBlank()) {
                             Text(profile.email, style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else if (authState.account == null) {
+                            Text("Guest / local profile · ${profile.preferredCurrencyCode}", style = MaterialTheme.typography.bodySmall, color = AppColors.textMuted)
                         } else {
                             Text("Local profile · ${profile.preferredCurrencyCode}", style = MaterialTheme.typography.bodySmall, color = AppColors.textMuted)
                         }
@@ -850,12 +852,12 @@ private fun GoogleAccountCard(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Google Account",
+                            text = "Guest / Local Mode",
                             style = MaterialTheme.typography.titleSmall,
                             color = AppColors.textPrimary
                         )
                         Text(
-                            text = "Guest / local mode · Not signed in",
+                            text = "Not signed in · Data stays on this device",
                             style = MaterialTheme.typography.bodySmall,
                             color = AppColors.textSecondary
                         )
