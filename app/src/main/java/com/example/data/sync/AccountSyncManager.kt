@@ -99,6 +99,7 @@ class AccountSyncManager(
     private val scope: CoroutineScope,
     private val onExportGlassSettings: () -> JSONObject,
     private val onApplyGlassSettings: (JSONObject) -> Unit,
+    private val onResetGlassSettings: () -> Unit,
     private val onRemoteDataApplied: () -> Unit
 ) {
     private val appContext = context.applicationContext
@@ -288,6 +289,48 @@ class AccountSyncManager(
     }
 
     /**
+     * Restores a manually confirmed cloud backup under the sync mutex & loop guard so
+     * Room data, compressed profile photo, and portable settings all restore together
+     * without triggering a redundant re-upload back to Firestore.
+     */
+    suspend fun applyManualCloudRestore(
+        uid: String,
+        jsonText: String,
+        availableImportedSoundIds: Set<String>,
+        remoteUpdatedAtMs: Long
+    ): BackupManager.CloudRestoreResult = withContext(Dispatchers.IO) {
+        syncMutex.withLock {
+            isApplyingRemote.set(true)
+            try {
+                val restoreResult = BackupManager.importFromCloudJson(db, jsonText, availableImportedSoundIds)
+                if (!restoreResult.success) return@withLock restoreResult
+                applySyncEnvelopeExtras(jsonText)
+                val remoteMeta = BackupManager.extractSyncMeta(jsonText)
+                val rev = remoteMeta?.revision?.takeIf { it > 0L } ?: getLastSyncedRevision(uid)
+                val syncedAt = remoteUpdatedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+                setLocalOwnerUid(uid)
+                setLastSyncedRevision(uid, rev)
+                setPendingUpload(uid, false)
+                setLastSyncedAtMs(uid, syncedAt)
+                _syncState.update {
+                    it.copy(
+                        phase = SyncPhase.SYNCED,
+                        lastRevision = rev,
+                        lastSyncedAtMs = syncedAt,
+                        hasPendingChanges = false,
+                        statusMessage = "Synced across devices",
+                        errorMessage = null
+                    )
+                }
+                restoreResult
+            } finally {
+                delay(600L)
+                isApplyingRemote.set(false)
+            }
+        }
+    }
+
+    /**
      * Enriches a manual backup JSON payload with the current sync metadata, compressed
      * custom avatar, and portable preferences so manual Cloud Backup never strips
      * multi-device sync fields from `users/{uid}/backups/latest`.
@@ -429,9 +472,14 @@ class AccountSyncManager(
                 InitialSyncDecision.PULL_REMOTE -> {
                     if (!remoteJson.isNullOrBlank()) {
                         val applied = applyRemoteSnapshot(uid, remoteJson, remoteRevision, remoteUpdatedAtMs)
-                        if (applied && reason == "manual") {
-                            _syncState.update {
-                                it.copy(statusMessage = "Synced latest changes from cloud")
+                        if (applied) {
+                            val msg = when {
+                                pendingLocal -> "Updated with newer changes from another device"
+                                reason == "manual" -> "Synced latest changes from cloud"
+                                else -> null
+                            }
+                            if (msg != null) {
+                                _syncState.update { it.copy(statusMessage = msg) }
                             }
                         }
                     }
@@ -462,6 +510,11 @@ class AccountSyncManager(
             throw e
         } catch (e: Exception) {
             handleSyncException(uid, e, "check cloud account")
+        } finally {
+            // Re-attach real-time listener after recovering from an offline startup.
+            if (activeAccount?.uid == uid && snapshotListener == null && hasActiveNetwork()) {
+                attachSnapshotListener(uid)
+            }
         }
     }
 
@@ -641,6 +694,7 @@ class AccountSyncManager(
             meta = meta,
             avatarBase64 = avatarBase64,
             hasCustomAvatar = hasCustomAvatar,
+            avatarRemoved = !hasCustomAvatar,
             portableSettings = portableSettings
         )
         if (CloudBackupRepository.validateCloudPayloadSize(full).isValid) return full
@@ -652,16 +706,18 @@ class AccountSyncManager(
             meta = meta,
             avatarBase64 = avatarBase64,
             hasCustomAvatar = hasCustomAvatar,
+            avatarRemoved = !hasCustomAvatar,
             portableSettings = compactSettings
         )
         if (CloudBackupRepository.validateCloudPayloadSize(withoutTraining).isValid) return withoutTraining
 
-        // Last resort: keep Room data + syncMeta only.
+        // Last resort: keep Room data + syncMeta only — never emit avatarRemoved here so other devices keep their photo.
         val coreOnly = BackupManager.enrichWithSyncEnvelope(
             baseCompactJson = baseJson,
             meta = meta,
             avatarBase64 = null,
             hasCustomAvatar = false,
+            avatarRemoved = false,
             portableSettings = null
         )
         return coreOnly.takeIf { CloudBackupRepository.validateCloudPayloadSize(it).isValid }
@@ -688,28 +744,7 @@ class AccountSyncManager(
                 return false
             }
 
-            // Restore custom avatar photo & portable settings safely from the synced envelope.
-            val root = JSONObject(remoteJson)
-            val currentProfile = db.userProfileDao().getProfileOnce()
-            val oldAvatarPath = currentProfile?.customAvatarPath.orEmpty()
-            val syncedAvatarBase64 = root.optString("syncAvatarBase64", "")
-            val avatarRemoved = root.optBoolean("syncAvatarRemoved", false)
-            if (syncedAvatarBase64.isNotBlank()) {
-                val restoredPath = AvatarStorage.saveAvatarFromBase64(appContext, syncedAvatarBase64, oldAvatarPath)
-                if (restoredPath != null) {
-                    repository.updateProfile { it.copy(customAvatarPath = restoredPath) }
-                }
-            } else if (avatarRemoved && oldAvatarPath.isNotBlank()) {
-                AvatarStorage.deleteAvatarFile(oldAvatarPath)
-                repository.updateProfile { it.copy(customAvatarPath = "") }
-            }
-
-            root.optJSONObject("portableSettings")?.let { settingsObj ->
-                settingsObj.optJSONObject("glass")?.let { onApplyGlassSettings(it) }
-                settingsObj.optJSONObject("clock")?.let { clockStore.applyPortableJson(it) }
-                settingsObj.optJSONObject("sound")?.let { soundStore.applyPortableJson(it) }
-                settingsObj.optJSONObject("training")?.let { trainingStore.applyPortableJson(it) }
-            }
+            applySyncEnvelopeExtras(remoteJson)
 
             val syncedAt = remoteUpdatedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
             setLocalOwnerUid(uid)
@@ -765,6 +800,30 @@ class AccountSyncManager(
         }
     }
 
+    private suspend fun applySyncEnvelopeExtras(remoteJson: String) {
+        val root = JSONObject(remoteJson)
+        val currentProfile = db.userProfileDao().getProfileOnce()
+        val oldAvatarPath = currentProfile?.customAvatarPath.orEmpty()
+        val syncedAvatarBase64 = root.optString("syncAvatarBase64", "")
+        val avatarRemoved = root.optBoolean("syncAvatarRemoved", false)
+        if (syncedAvatarBase64.isNotBlank()) {
+            val restoredPath = AvatarStorage.saveAvatarFromBase64(appContext, syncedAvatarBase64, oldAvatarPath)
+            if (restoredPath != null) {
+                repository.updateProfile { it.copy(customAvatarPath = restoredPath) }
+            }
+        } else if (avatarRemoved && oldAvatarPath.isNotBlank()) {
+            AvatarStorage.deleteAvatarFile(oldAvatarPath)
+            repository.updateProfile { it.copy(customAvatarPath = "") }
+        }
+
+        root.optJSONObject("portableSettings")?.let { settingsObj ->
+            settingsObj.optJSONObject("glass")?.let { onApplyGlassSettings(it) }
+            settingsObj.optJSONObject("clock")?.let { clockStore.applyPortableJson(it) }
+            settingsObj.optJSONObject("sound")?.let { soundStore.applyPortableJson(it) }
+            settingsObj.optJSONObject("training")?.let { trainingStore.applyPortableJson(it) }
+        }
+    }
+
     private suspend fun clearLocalAccountState() {
         isApplyingRemote.set(true)
         try {
@@ -772,7 +831,9 @@ class AccountSyncManager(
             AvatarStorage.deleteAvatarFile(oldAvatar)
             repository.resetForAccountSwitch()
             clockStore.resetToDefaults()
+            soundStore.restoreDefaults(keepImportedFiles = true)
             trainingStore.resetToDefaults()
+            onResetGlassSettings()
             onRemoteDataApplied()
         } finally {
             delay(400L)

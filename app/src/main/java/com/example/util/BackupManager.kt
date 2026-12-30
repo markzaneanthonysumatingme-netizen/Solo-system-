@@ -118,6 +118,7 @@ object BackupManager {
         meta: SyncEnvelopeMeta,
         avatarBase64: String? = null,
         hasCustomAvatar: Boolean = false,
+        avatarRemoved: Boolean = false,
         portableSettings: JSONObject? = null
     ): String {
         val root = JSONObject(baseCompactJson)
@@ -132,7 +133,7 @@ object BackupManager {
         )
         if (hasCustomAvatar && !avatarBase64.isNullOrBlank()) {
             root.put("syncAvatarBase64", avatarBase64)
-        } else {
+        } else if (avatarRemoved) {
             root.put("syncAvatarRemoved", true)
         }
         if (portableSettings != null) {
@@ -254,6 +255,7 @@ object BackupManager {
         root.put("tasks", JSONArray().apply {
             db.taskDao().getAllOnce().forEach { t ->
                 put(JSONObject().apply {
+                    put("id", t.id)
                     put("title", t.title)
                     put("description", t.description)
                     put("category", t.category)
@@ -273,6 +275,7 @@ object BackupManager {
         root.put("plannerEvents", JSONArray().apply {
             db.plannerEventDao().getAllOnce().forEach { e ->
                 put(JSONObject().apply {
+                    put("id", e.id)
                     put("title", e.title)
                     put("description", e.description)
                     put("category", e.category)
@@ -306,6 +309,7 @@ object BackupManager {
         root.put("trainingRoutines", JSONArray().apply {
             db.trainingRoutineDao().getAllOnce().forEach { r ->
                 put(JSONObject().apply {
+                    put("id", r.id)
                     put("name", r.name)
                     put("category", r.category)
                     put("exercisesText", r.exercisesText)
@@ -344,6 +348,7 @@ object BackupManager {
         root.put("alarms", JSONArray().apply {
             db.alarmDao().getAllOnce().forEach { a ->
                 put(JSONObject().apply {
+                    put("id", a.id)
                     put("label", a.label)
                     put("category", a.category)
                     put("hour", a.hour)
@@ -492,6 +497,7 @@ object BackupManager {
         root.put("walletTransactions", JSONArray().apply {
             db.walletTransactionDao().getAllOnce().forEach { tx ->
                 put(JSONObject().apply {
+                    put("id", tx.id)
                     put("walletId", tx.walletId)
                     put("type", tx.type)
                     put("amountMinor", tx.amountMinor)
@@ -835,6 +841,7 @@ object BackupManager {
                         val remEnabled = if (o.has("reminderEnabled")) o.optBoolean("reminderEnabled", false) else legacyRemHour >= 0
                         db.taskDao().insert(
                             TaskEntity(
+                                id = o.optLong("id", 0L),
                                 title = o.getString("title"),
                                 description = o.optString("description", ""),
                                 category = o.optString("category", "Personal"),
@@ -876,6 +883,7 @@ object BackupManager {
                         val o = arr.getJSONObject(i)
                         db.plannerEventDao().insert(
                             PlannerEventEntity(
+                                id = o.optLong("id", 0L),
                                 title = o.getString("title"),
                                 description = o.optString("description", ""),
                                 category = o.optString("category", "Personal"),
@@ -917,6 +925,7 @@ object BackupManager {
                         val o = arr.getJSONObject(i)
                         db.trainingRoutineDao().insert(
                             TrainingRoutineEntity(
+                                id = o.optLong("id", 0L),
                                 name = o.getString("name"),
                                 category = o.optString("category", "STRENGTH"),
                                 exercisesText = o.optString("exercisesText", ""),
@@ -963,6 +972,7 @@ object BackupManager {
                         val o = arr.getJSONObject(i)
                         db.alarmDao().insert(
                             AlarmEntity(
+                                id = o.optLong("id", 0L),
                                 label = o.getString("label"),
                                 category = o.optString("category", "Morning"),
                                 hour = o.optInt("hour", 7),
@@ -1147,6 +1157,7 @@ object BackupManager {
                         val o = arr.getJSONObject(i)
                         db.walletTransactionDao().insert(
                             WalletTransactionEntity(
+                                id = o.optLong("id", 0L),
                                 walletId = o.optLong("walletId", 0L),
                                 type = o.optString("type", "EXPENSE"),
                                 amountMinor = o.optLong("amountMinor", 0L),

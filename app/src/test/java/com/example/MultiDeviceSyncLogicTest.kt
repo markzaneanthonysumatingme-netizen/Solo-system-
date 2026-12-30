@@ -108,4 +108,32 @@ class MultiDeviceSyncLogicTest {
         assertTrue(validation is BackupManager.BackupValidationResult.Valid)
         assertFalse(enriched.contains("passcodeHash"))
     }
+
+    @Test
+    fun syncEnvelope_distinguishesExplicitAvatarRemovalFromSizeFallback() {
+        val base = """{"backupVersion":3,"exportedAt":1700000000000,"profile":{"name":"Alex","avatarIndex":0}}"""
+        val meta = BackupManager.SyncEnvelopeMeta(
+            revision = 8L,
+            updatedAtMs = 1700000002000L,
+            originSession = "session-xyz",
+            ownerUid = "uid_abc"
+        )
+        val fallbackJson = BackupManager.enrichWithSyncEnvelope(
+            baseCompactJson = base,
+            meta = meta,
+            avatarBase64 = null,
+            hasCustomAvatar = false,
+            avatarRemoved = false
+        )
+        assertFalse(fallbackJson.contains("syncAvatarRemoved"))
+
+        val explicitRemovalJson = BackupManager.enrichWithSyncEnvelope(
+            baseCompactJson = base,
+            meta = meta,
+            avatarBase64 = null,
+            hasCustomAvatar = false,
+            avatarRemoved = true
+        )
+        assertTrue(explicitRemovalJson.contains(""""syncAvatarRemoved":true"""))
+    }
 }

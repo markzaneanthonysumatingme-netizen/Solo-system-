@@ -301,6 +301,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         scope = viewModelScope,
         onExportGlassSettings = ::exportGlassSettingsJson,
         onApplyGlassSettings = ::applyGlassSettingsJson,
+        onResetGlassSettings = ::resetGlassSettingsToDefaults,
         onRemoteDataApplied = {
             viewModelScope.launch {
                 val prof = repository.getProfileOnce()
@@ -427,7 +428,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 clockStore.alarmMeta,
                 soundStore.preferences,
                 trainingStore.customExercises
-            ) { g, cs, am, sp, ce -> listOf(g, cs, am, sp, ce).hashCode() }
+            ) { g, cs, am, sp, ce ->
+                // Exclude device-local importedSounds metadata so adding a local audio file won't trigger a cloud push.
+                listOf(g, cs, am, sp.copy(importedSounds = emptyList()), ce).hashCode()
+            }
             val settings2 = combine(
                 trainingStore.favoriteExerciseIds,
                 trainingStore.favoriteRoutineIds,
@@ -474,6 +478,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             .putFloat("blur_intensity", blur)
             .putBoolean("ambient_lighting", ambient)
             .putString("card_border_style", border.name)
+            .apply()
+    }
+
+    private fun resetGlassSettingsToDefaults() {
+        val defaultGlass = GlassAppearanceConfig()
+        _glassConfig.value = defaultGlass
+        glassPrefs.edit()
+            .putFloat("glass_opacity", defaultGlass.glassOpacity)
+            .putFloat("blur_intensity", defaultGlass.blurIntensity)
+            .putBoolean("ambient_lighting", defaultGlass.ambientLightingEnabled)
+            .putString("card_border_style", defaultGlass.cardBorderStyle.name)
             .apply()
     }
 
@@ -620,6 +635,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectAvatarPreset(index: Int) {
         viewModelScope.launch {
+            val oldPath = profile.value?.customAvatarPath.orEmpty()
+            withContext(Dispatchers.IO) { AvatarStorage.deleteAvatarFile(oldPath) }
             repository.updateProfile { it.copy(avatarIndex = index.coerceIn(0, 7), customAvatarPath = "") }
         }
     }
@@ -2169,15 +2186,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(isRestoring = true, errorMessage = null, successMessage = null)
             }
             val availableIds = currentAvailableImportedSoundIds()
-            val restoreResult = withContext(Dispatchers.IO) {
-                BackupManager.importFromCloudJson(repository.db, pending.jsonData, availableIds)
-            }
+            val restoreResult = syncManager.applyManualCloudRestore(
+                uid = uid,
+                jsonText = pending.jsonData,
+                availableImportedSoundIds = availableIds,
+                remoteUpdatedAtMs = pending.cloudUpdatedAtMs
+            )
             if (restoreResult.success) {
                 val prof = repository.getProfileOnce()
                 if (prof != null) {
                     SoundManager.applySettings(prof)
                     SystemAlarmScheduler.scheduleAll(getApplication(), prof)
                 }
+                SoundManager.applySoundPreferences(soundStore.preferences.value)
                 refreshWidget()
                 val message = if (restoreResult.fallbackSoundCount > 0) {
                     "Cloud backup restored. ${restoreResult.fallbackSoundCount} missing imported sound reference(s) switched to default tones."
@@ -2193,7 +2214,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 SoundManager.playInteraction(SoundInteractionType.SUCCESS)
-                syncManager.onCloudBackupManuallyRestored(pending.jsonData)
                 showToast("Cloud backup restored")
                 refreshCloudBackupStatus(force = true)
             } else {

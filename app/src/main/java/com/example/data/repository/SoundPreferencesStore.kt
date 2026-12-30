@@ -164,13 +164,18 @@ class SoundPreferencesStore(context: Context) {
     fun applyPortableJson(obj: JSONObject) {
         val current = _preferences.value
         val availableImportedIds = current.importedSounds.map { it.id }.toSet()
+        fun isAvailableSoundRef(soundId: String): Boolean {
+            if (!soundId.startsWith("imported:")) return true
+            val rawId = soundId.removePrefix("imported:")
+            return rawId.isNotBlank() && rawId in availableImportedIds
+        }
         fun keepIfAvailable(soundId: String, fallback: String): String =
-            if (soundId.isBlank() || (soundId.startsWith("imported:") && soundId !in availableImportedIds)) fallback else soundId
+            if (soundId.isBlank() || !isAvailableSoundRef(soundId)) fallback else soundId
 
         val importedEnabled = obj.optJSONObject("interactionEnabled")?.let { readBoolMap(it.toString()) }
             ?: current.interactionEnabled
         val importedSoundsMap = obj.optJSONObject("interactionSoundId")?.let { raw ->
-            readStringMap(raw.toString()).filterValues { !it.startsWith("imported:") || it in availableImportedIds }
+            readStringMap(raw.toString()).filterValues { isAvailableSoundRef(it) }
         } ?: current.interactionSoundId
         val importedVolumes = obj.optJSONObject("interactionVolume")?.let { readFloatMap(it.toString()) }
             ?: current.interactionVolume
