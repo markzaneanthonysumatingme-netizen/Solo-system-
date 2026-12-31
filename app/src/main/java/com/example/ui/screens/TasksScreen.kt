@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.data.model.DomainCalculators
 import com.example.data.model.TaskEntity
+import com.example.data.repository.ListOrderStore
 import com.example.ui.components.CircularClockTimePickerDialog
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyState
@@ -64,8 +66,10 @@ import com.example.ui.components.LiquidGlassFab
 import com.example.ui.components.MinimalCard
 import com.example.ui.components.MinimalChip
 import com.example.ui.components.PastelBadgePill
+import com.example.ui.components.ReorderableItemContainer
 import com.example.ui.components.TimeSelectorField
 import com.example.ui.components.bentoOutlinedFieldColors
+import com.example.ui.components.rememberReorderableLazyListState
 import com.example.ui.theme.AppColors
 import com.example.util.DateTimeUtils
 
@@ -80,10 +84,12 @@ private enum class TaskFilter(val label: String) {
 @Composable
 fun TasksScreen(
     tasks: List<TaskEntity>,
+    savedTaskOrder: List<Long> = emptyList(),
     onToggleTask: (TaskEntity) -> Unit,
     onSaveTask: (TaskEntity) -> Unit,
     onArchiveTask: (TaskEntity) -> Unit,
     onDeleteTask: (TaskEntity) -> Unit,
+    onReorderTasks: (List<Long>) -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(bottom = 110.dp)
 ) {
     var filter by remember { mutableStateOf(TaskFilter.TODAY) }
@@ -92,13 +98,24 @@ fun TasksScreen(
     var showCreate by remember { mutableStateOf(false) }
     var deletingTask by remember { mutableStateOf<TaskEntity?>(null) }
     val today = DateTimeUtils.localEpochDay()
+    val listState = rememberLazyListState()
+    val reorderState = rememberReorderableLazyListState(listState)
 
-    val filtered = remember(tasks, filter, today) {
+    val filtered = remember(tasks, savedTaskOrder, filter, today) {
         when (filter) {
             TaskFilter.TODAY -> tasks.filter { DomainCalculators.isTaskToday(it, today) }
-            TaskFilter.UPCOMING -> tasks.filter { DomainCalculators.isTaskUpcoming(it, today) }.sortedBy { it.dueEpochDay }
-            TaskFilter.OVERDUE -> tasks.filter { DomainCalculators.isTaskOverdue(it, today) }.sortedBy { it.dueEpochDay }
-            TaskFilter.COMPLETED -> tasks.filter { it.isCompleted && !it.isArchived }.sortedByDescending { it.completedAt ?: 0L }
+            TaskFilter.UPCOMING -> ListOrderStore.applyOrder(
+                tasks.filter { DomainCalculators.isTaskUpcoming(it, today) }.sortedBy { it.dueEpochDay },
+                savedTaskOrder
+            ) { it.id }
+            TaskFilter.OVERDUE -> ListOrderStore.applyOrder(
+                tasks.filter { DomainCalculators.isTaskOverdue(it, today) }.sortedBy { it.dueEpochDay },
+                savedTaskOrder
+            ) { it.id }
+            TaskFilter.COMPLETED -> ListOrderStore.applyOrder(
+                tasks.filter { it.isCompleted && !it.isArchived }.sortedByDescending { it.completedAt ?: 0L },
+                savedTaskOrder
+            ) { it.id }
             TaskFilter.ALL -> tasks.filter { !it.isArchived }
         }
     }
@@ -170,6 +187,8 @@ fun TasksScreen(
         Spacer(Modifier.height(12.dp))
 
         LazyColumn(
+            state = listState,
+            userScrollEnabled = !reorderState.isDragging,
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = contentPadding.calculateBottomPadding() + 86.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -183,79 +202,99 @@ fun TasksScreen(
                     )
                 }
             } else {
+                val visibleTaskIds = filtered.map { it.id }
                 items(filtered, key = { it.id }) { task ->
                     val isOverdue = DomainCalculators.isTaskOverdue(task, today)
-                    MinimalCard(onClick = { editingTask = task }, padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = { onToggleTask(task) },
-                                modifier = Modifier.testTag("task_toggle_${task.id}")
-                            ) {
-                                Icon(
-                                    imageVector = if (task.isCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                    contentDescription = if (task.isCompleted) "Completed" else "Complete task",
-                                    tint = if (task.isCompleted) AppColors.success else if (isOverdue) AppColors.danger else AppColors.textMuted,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = task.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (task.isCompleted) AppColors.textMuted else AppColors.textPrimary,
-                                    textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val meta = buildString {
-                                    append(task.category)
-                                    if (task.dueEpochDay > 0L) append(" · ${DateTimeUtils.formatRelativeDay(task.dueEpochDay, today)}")
-                                    if (task.reminderEnabled) append(" · ${DateTimeUtils.formatTime(task.reminderHour, task.reminderMinute)}")
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ReorderableItemContainer(
+                        itemKey = task.id,
+                        orderedKeys = visibleTaskIds,
+                        state = reorderState,
+                        onCommitOrder = onReorderTasks,
+                        enabled = filtered.size > 1,
+                        modifier = Modifier.animateItem()
+                    ) { isDragging ->
+                        MinimalCard(
+                            onClick = if (isDragging || reorderState.isDragging) null else ({ editingTask = task }),
+                            padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { if (!reorderState.isDragging) onToggleTask(task) },
+                                    enabled = !isDragging && !reorderState.isDragging,
+                                    modifier = Modifier.testTag("task_toggle_${task.id}")
                                 ) {
-                                    val pBg = when (task.priority) {
-                                        "HIGH" -> AppColors.pastelPink
-                                        "LOW" -> AppColors.pastelMint
-                                        else -> AppColors.pastelLavender
-                                    }
-                                    val pInk = when (task.priority) {
-                                        "HIGH" -> AppColors.inkPink
-                                        "LOW" -> AppColors.inkMint
-                                        else -> AppColors.inkLavender
-                                    }
-                                    PastelBadgePill(
-                                        text = task.priority.lowercase().replaceFirstChar { it.uppercase() },
-                                        bgColor = pBg,
-                                        textColor = pInk
+                                    Icon(
+                                        imageVector = if (task.isCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                        contentDescription = if (task.isCompleted) "Completed" else "Complete task",
+                                        tint = if (task.isCompleted) AppColors.success else if (isOverdue) AppColors.danger else AppColors.textMuted,
+                                        modifier = Modifier.size(24.dp)
                                     )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = meta,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (isOverdue) AppColors.danger else AppColors.textSecondary,
-                                        maxLines = 1,
+                                        text = task.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = if (task.isCompleted) AppColors.textMuted else AppColors.textPrimary,
+                                        textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    val meta = buildString {
+                                        append(task.category)
+                                        if (task.dueEpochDay > 0L) append(" · ${DateTimeUtils.formatRelativeDay(task.dueEpochDay, today)}")
+                                        if (task.reminderEnabled) append(" · ${DateTimeUtils.formatTime(task.reminderHour, task.reminderMinute)}")
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        val pBg = when (task.priority) {
+                                            "HIGH" -> AppColors.pastelPink
+                                            "LOW" -> AppColors.pastelMint
+                                            else -> AppColors.pastelLavender
+                                        }
+                                        val pInk = when (task.priority) {
+                                            "HIGH" -> AppColors.inkPink
+                                            "LOW" -> AppColors.inkMint
+                                            else -> AppColors.inkLavender
+                                        }
+                                        PastelBadgePill(
+                                            text = task.priority.lowercase().replaceFirstChar { it.uppercase() },
+                                            bgColor = pBg,
+                                            textColor = pInk
+                                        )
+                                        Text(
+                                            text = meta,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (isOverdue) AppColors.danger else AppColors.textSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { if (!reorderState.isDragging) onArchiveTask(task) },
+                                    enabled = !isDragging && !reorderState.isDragging
+                                ) {
+                                    Icon(Icons.Rounded.Archive, contentDescription = "Archive task", tint = AppColors.textMuted, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = { if (!reorderState.isDragging) deletingTask = task },
+                                    enabled = !isDragging && !reorderState.isDragging
+                                ) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete task", tint = AppColors.danger, modifier = Modifier.size(18.dp))
                                 }
                             }
-                            IconButton(onClick = { onArchiveTask(task) }) {
-                                Icon(Icons.Rounded.Archive, contentDescription = "Archive task", tint = AppColors.textMuted, modifier = Modifier.size(18.dp))
+                            if (task.description.isNotBlank()) {
+                                Text(
+                                    task.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AppColors.textMuted,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 48.dp, end = 8.dp, bottom = 4.dp)
+                                )
                             }
-                            IconButton(onClick = { deletingTask = task }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete task", tint = AppColors.danger, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                        if (task.description.isNotBlank()) {
-                            Text(
-                                task.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = AppColors.textMuted,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(start = 48.dp, end = 8.dp, bottom = 4.dp)
-                            )
                         }
                     }
                 }

@@ -62,6 +62,7 @@ import com.example.data.repository.SoundPreferences
 import com.example.data.repository.SoundPreferencesStore
 import com.example.data.repository.System4Repository
 import com.example.data.repository.TimeFormatMode
+import com.example.data.repository.ListOrderStore
 import com.example.data.repository.TrainingStore
 import com.example.notifications.NotificationHelper
 import com.example.notifications.SystemAlarmScheduler
@@ -177,14 +178,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val customThemes: StateFlow<List<CustomThemeEntity>> = repository.customThemesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val habits: StateFlow<List<HabitEntity>> = repository.habitsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val listOrderStore = ListOrderStore(application)
+
+    val habits: StateFlow<List<HabitEntity>> = combine(
+        repository.habitsFlow,
+        listOrderStore.habitsOrder
+    ) { items, order ->
+        ListOrderStore.applyOrder(items, order) { it.id }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val habitLogs: StateFlow<List<HabitLogEntity>> = repository.habitLogsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val tasks: StateFlow<List<TaskEntity>> = repository.tasksFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val tasks: StateFlow<List<TaskEntity>> = combine(
+        repository.tasksFlow,
+        listOrderStore.tasksOrder
+    ) { items, order ->
+        ListOrderStore.applyOrder(items, order) { it.id }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val plannerEvents: StateFlow<List<PlannerEventEntity>> = repository.plannerEventsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -313,6 +324,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         clockStore = clockStore,
         soundStore = soundStore,
         trainingStore = trainingStore,
+        listOrderStore = listOrderStore,
         scope = viewModelScope,
         onExportGlassSettings = ::exportGlassSettingsJson,
         onApplyGlassSettings = ::applyGlassSettingsJson,
@@ -369,6 +381,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         firebaseAuth?.let { auth ->
             val initialAccount = auth.currentUser.toGoogleAccountInfo()
             lastObservedAuthUid = initialAccount?.uid
+            listOrderStore.activateScopeForAccount(initialAccount?.uid)
             _authUiState.value = GoogleAuthUiState(account = initialAccount)
             auth.addAuthStateListener(authStateListener)
         }
@@ -465,8 +478,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 trainingStore.favoriteExerciseIds,
                 trainingStore.favoriteRoutineIds,
                 trainingStore.schedules,
-                trainingStore.sessionRecords
-            ) { fe, fr, ws, wr -> listOf(fe, fr, ws, wr).hashCode() }
+                trainingStore.sessionRecords,
+                combine(listOrderStore.habitsOrder, listOrderStore.tasksOrder) { ho, to -> ho to to }
+            ) { fe, fr, ws, wr, lo -> listOf(fe, fr, ws, wr, lo).hashCode() }
 
             combine(
                 combine(core1, core2) { a, b -> a * 31 + b },
@@ -534,9 +548,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (replacement != null) {
                     repository.updateProfile { replacement.applyTo(it) }
                 }
+                listOrderStore.activateScopeForAccount(account.uid)
                 syncManager.startForAccount(account)
             }
         }
+    }
+
+    fun reorderHabits(visibleOrderedIds: List<Long>) {
+        val allIds = habits.value.map { it.id }
+        listOrderStore.commitVisibleHabitsOrder(allIds, visibleOrderedIds)
+    }
+
+    fun reorderTasks(visibleOrderedIds: List<Long>) {
+        val allIds = tasks.value.map { it.id }
+        listOrderStore.commitVisibleTasksOrder(allIds, visibleOrderedIds)
     }
 
     fun continueWithoutAccount() {
@@ -572,6 +597,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     outgoingOwnerUid = outgoingOwnerUid
                 )
                 repository.updateProfile { guestIdentity.applyTo(it) }
+                listOrderStore.activateScopeForAccount(null)
 
                 _authUiState.update {
                     it.copy(
@@ -658,6 +684,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             val warning = GoogleAuthManager.signOut(context)
+            listOrderStore.activateScopeForAccount(null)
             _isGuestSession.value = false
             _authScreenStep.value = AuthScreenStep.CHOICE
             _emailAuthState.value = EmailAuthUiState()

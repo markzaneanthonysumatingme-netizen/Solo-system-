@@ -21,14 +21,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -97,7 +95,6 @@ private fun decodeDownsampledBitmap(path: String, reqSizePx: Int): ImageBitmap? 
 fun UserAvatar(
     profile: UserProfileEntity,
     size: Dp = 44.dp,
-    showEditBadge: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
     val reqSizePx = with(LocalDensity.current) { size.roundToPx() }
@@ -140,25 +137,6 @@ fun UserAvatar(
                     fontWeight = FontWeight.Bold,
                     color = tint
                 )
-            }
-        }
-        if (showEditBadge) {
-            Surface(
-                color = AppColors.buttonColor,
-                shape = CircleShape,
-                border = BorderStroke(1.dp, if (AppColors.isDark) Color.Black.copy(alpha = 0.45f) else Color.White),
-                modifier = Modifier
-                    .size(22.dp)
-                    .align(Alignment.BottomEnd)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Rounded.Edit,
-                        contentDescription = "Change avatar",
-                        tint = AppColors.onButton,
-                        modifier = Modifier.size(12.dp)
-                    )
-                }
             }
         }
     }

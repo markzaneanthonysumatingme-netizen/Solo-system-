@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,8 +73,10 @@ import com.example.ui.components.LiquidGlassFab
 import com.example.ui.components.MinimalCard
 import com.example.ui.components.MinimalChip
 import com.example.ui.components.PastelBadgePill
+import com.example.ui.components.ReorderableItemContainer
 import com.example.ui.components.TimeSelectorField
 import com.example.ui.components.glassOutlinedFieldColors
+import com.example.ui.components.rememberReorderableLazyListState
 import com.example.ui.theme.AppColors
 import com.example.util.DateTimeUtils
 
@@ -92,12 +95,15 @@ fun HabitsScreen(
     onTogglePause: (HabitEntity) -> Unit,
     onSaveHabit: (HabitEntity) -> Unit,
     onDeleteHabit: (HabitEntity) -> Unit,
+    onReorderHabits: (List<Long>) -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(bottom = 110.dp)
 ) {
     var mode by remember { mutableStateOf(HabitViewMode.DAILY) }
     var editingHabit by remember { mutableStateOf<HabitEntity?>(null) }
     var showCreate by remember { mutableStateOf(false) }
     var deletingHabit by remember { mutableStateOf<HabitEntity?>(null) }
+    val listState = rememberLazyListState()
+    val reorderState = rememberReorderableLazyListState(listState)
 
     val today = DateTimeUtils.localEpochDay()
     val todayDow = DateTimeUtils.dayOfWeekForEpochDay(today)
@@ -143,6 +149,8 @@ fun HabitsScreen(
         Spacer(Modifier.height(12.dp))
 
         LazyColumn(
+            state = listState,
+            userScrollEnabled = !reorderState.isDragging,
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = contentPadding.calculateBottomPadding() + 86.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -181,92 +189,115 @@ fun HabitsScreen(
                 }
             } else when (mode) {
                 HabitViewMode.DAILY -> {
+                    val habitIds = habits.map { it.id }
                     items(habits, key = { it.id }) { habit ->
                         val isDone = logPairs.contains(habit.id to today)
                         val progressVal = if (habit.lastProgressEpochDay == today) habit.todayProgress else 0
-                        MinimalCard(onClick = { editingHabit = habit }) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = { onToggleHabit(habit, today) },
-                                    modifier = Modifier.testTag("habit_toggle_${habit.id}")
-                                ) {
-                                    Icon(
-                                        imageVector = if (isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                        contentDescription = "Toggle habit",
-                                        tint = if (isDone) AppColors.success else if (habit.isPaused) AppColors.textMuted.copy(alpha = 0.4f) else AppColors.textMuted,
-                                        modifier = Modifier.size(26.dp)
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = habit.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = if (isDone || habit.isPaused) AppColors.textMuted else AppColors.textPrimary,
-                                        textDecoration = if (isDone) TextDecoration.LineThrough else null,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    val sub = buildString {
-                                        append(DayScheduleHelper.formatReadable(habit.repeatDaysCsv))
-                                        if (habit.isPaused) append(" · Paused")
-                                        else if (habit.reminderEnabled) append(" · ${DateTimeUtils.formatTime(habit.reminderHour, habit.reminderMinute)}")
-                                    }
-                                    Text(sub, style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
-                                }
-                                IconButton(onClick = { onTogglePause(habit) }) {
-                                    Icon(
-                                        imageVector = if (habit.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                                        contentDescription = if (habit.isPaused) "Resume" else "Pause",
-                                        tint = AppColors.textMuted,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                            if (habit.goalType != "CHECK" && habit.targetValue > 1 && !habit.isPaused) {
-                                Spacer(Modifier.height(8.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    AppProgressBar(
-                                        progress = progressVal.toFloat() / habit.targetValue.toFloat(),
-                                        modifier = Modifier.weight(1f),
-                                        color = if (isDone) AppColors.success else AppColors.primary
-                                    )
-                                    Text("$progressVal/${habit.targetValue} ${habit.unitLabel}", style = MaterialTheme.typography.labelSmall, color = AppColors.textSecondary)
-                                    Surface(
-                                        onClick = { onIncrementHabit(habit, 1) },
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = AppColors.primarySoft,
-                                        modifier = Modifier.heightIn(min = 48.dp)
+                        ReorderableItemContainer(
+                            itemKey = habit.id,
+                            orderedKeys = habitIds,
+                            state = reorderState,
+                            onCommitOrder = onReorderHabits,
+                            enabled = habits.size > 1,
+                            modifier = Modifier.animateItem()
+                        ) { isDragging ->
+                            MinimalCard(
+                                onClick = if (isDragging || reorderState.isDragging) null else ({ editingHabit = habit })
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { if (!reorderState.isDragging) onToggleHabit(habit, today) },
+                                        enabled = !isDragging && !reorderState.isDragging,
+                                        modifier = Modifier.testTag("habit_toggle_${habit.id}")
                                     ) {
-                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                                            Text("+1", style = MaterialTheme.typography.labelLarge, color = AppColors.primary)
+                                        Icon(
+                                            imageVector = if (isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                            contentDescription = "Toggle habit",
+                                            tint = if (isDone) AppColors.success else if (habit.isPaused) AppColors.textMuted.copy(alpha = 0.4f) else AppColors.textMuted,
+                                            modifier = Modifier.size(26.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = habit.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = if (isDone || habit.isPaused) AppColors.textMuted else AppColors.textPrimary,
+                                            textDecoration = if (isDone) TextDecoration.LineThrough else null,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val sub = buildString {
+                                            append(DayScheduleHelper.formatReadable(habit.repeatDaysCsv))
+                                            if (habit.isPaused) append(" · Paused")
+                                            else if (habit.reminderEnabled) append(" · ${DateTimeUtils.formatTime(habit.reminderHour, habit.reminderMinute)}")
+                                        }
+                                        Text(sub, style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                                    }
+                                    IconButton(
+                                        onClick = { if (!reorderState.isDragging) onTogglePause(habit) },
+                                        enabled = !isDragging && !reorderState.isDragging
+                                    ) {
+                                        Icon(
+                                            imageVector = if (habit.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                            contentDescription = if (habit.isPaused) "Resume" else "Pause",
+                                            tint = AppColors.textMuted,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                if (habit.goalType != "CHECK" && habit.targetValue > 1 && !habit.isPaused) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        AppProgressBar(
+                                            progress = progressVal.toFloat() / habit.targetValue.toFloat(),
+                                            modifier = Modifier.weight(1f),
+                                            color = if (isDone) AppColors.success else AppColors.primary
+                                        )
+                                        Text("$progressVal/${habit.targetValue} ${habit.unitLabel}", style = MaterialTheme.typography.labelSmall, color = AppColors.textSecondary)
+                                        Surface(
+                                            onClick = { if (!reorderState.isDragging) onIncrementHabit(habit, 1) },
+                                            enabled = !isDragging && !reorderState.isDragging,
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = AppColors.primarySoft,
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                                Text("+1", style = MaterialTheme.typography.labelLarge, color = AppColors.primary)
+                                            }
                                         }
                                     }
                                 }
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    PastelBadgePill(
-                                        text = "${habit.currentStreak}d streak",
-                                        bgColor = if (habit.currentStreak > 0) AppColors.pastelPink else AppColors.secondaryBg,
-                                        textColor = if (habit.currentStreak > 0) AppColors.inkPink else AppColors.textMuted
-                                    )
-                                    PastelBadgePill(
-                                        text = "Best ${habit.longestStreak}d",
-                                        bgColor = AppColors.pastelLavender,
-                                        textColor = AppColors.inkLavender
-                                    )
-                                }
-                                Row {
-                                    IconButton(onClick = { editingHabit = habit }) {
-                                        Icon(Icons.Rounded.Edit, contentDescription = "Edit habit", tint = AppColors.textMuted, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        PastelBadgePill(
+                                            text = "${habit.currentStreak}d streak",
+                                            bgColor = if (habit.currentStreak > 0) AppColors.pastelPink else AppColors.secondaryBg,
+                                            textColor = if (habit.currentStreak > 0) AppColors.inkPink else AppColors.textMuted
+                                        )
+                                        PastelBadgePill(
+                                            text = "Best ${habit.longestStreak}d",
+                                            bgColor = AppColors.pastelLavender,
+                                            textColor = AppColors.inkLavender
+                                        )
                                     }
-                                    IconButton(onClick = { deletingHabit = habit }) {
-                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete habit", tint = AppColors.danger, modifier = Modifier.size(18.dp))
+                                    Row {
+                                        IconButton(
+                                            onClick = { if (!reorderState.isDragging) editingHabit = habit },
+                                            enabled = !isDragging && !reorderState.isDragging
+                                        ) {
+                                            Icon(Icons.Rounded.Edit, contentDescription = "Edit habit", tint = AppColors.textMuted, modifier = Modifier.size(18.dp))
+                                        }
+                                        IconButton(
+                                            onClick = { if (!reorderState.isDragging) deletingHabit = habit },
+                                            enabled = !isDragging && !reorderState.isDragging
+                                        ) {
+                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete habit", tint = AppColors.danger, modifier = Modifier.size(18.dp))
+                                        }
                                     }
                                 }
                             }

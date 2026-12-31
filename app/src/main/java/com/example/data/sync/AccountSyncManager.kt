@@ -10,6 +10,7 @@ import com.example.data.auth.GoogleAccountInfo
 import com.example.data.backup.CloudBackupRepository
 import com.example.data.local.SoloSystemDatabase
 import com.example.data.repository.ClockPreferencesStore
+import com.example.data.repository.ListOrderStore
 import com.example.data.repository.SoundPreferencesStore
 import com.example.data.repository.System4Repository
 import com.example.data.repository.TrainingStore
@@ -96,6 +97,7 @@ class AccountSyncManager(
     private val clockStore: ClockPreferencesStore,
     private val soundStore: SoundPreferencesStore,
     private val trainingStore: TrainingStore,
+    private val listOrderStore: ListOrderStore,
     private val scope: CoroutineScope,
     private val onExportGlassSettings: () -> JSONObject,
     private val onApplyGlassSettings: (JSONObject) -> Unit,
@@ -306,7 +308,7 @@ class AccountSyncManager(
             try {
                 val restoreResult = BackupManager.importFromCloudJson(db, jsonText, availableImportedSoundIds)
                 if (!restoreResult.success) return@withLock restoreResult
-                applySyncEnvelopeExtras(jsonText)
+                applySyncEnvelopeExtras(uid, jsonText)
                 val remoteMeta = BackupManager.extractSyncMeta(jsonText)
                 val rev = remoteMeta?.revision?.takeIf { it > 0L } ?: getLastSyncedRevision(uid)
                 val syncedAt = remoteUpdatedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
@@ -351,6 +353,7 @@ class AccountSyncManager(
                 put("clock", clockStore.exportPortableJson())
                 put("sound", soundStore.exportPortableJson())
                 put("training", trainingStore.exportPortableJson())
+                put("listOrder", listOrderStore.exportPortableJson(uid))
             }
             val nextRevision = getLastSyncedRevision(uid) + 1L
             val enriched = buildSizedSyncJson(
@@ -560,6 +563,7 @@ class AccountSyncManager(
                 put("clock", clockStore.exportPortableJson())
                 put("sound", soundStore.exportPortableJson())
                 put("training", trainingStore.exportPortableJson())
+                put("listOrder", listOrderStore.exportPortableJson(uid))
             }
 
             val knownLocalRev = getLastSyncedRevision(uid)
@@ -746,7 +750,7 @@ class AccountSyncManager(
                 return false
             }
 
-            applySyncEnvelopeExtras(remoteJson)
+            applySyncEnvelopeExtras(uid, remoteJson)
 
             val syncedAt = remoteUpdatedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
             setLocalOwnerUid(uid)
@@ -802,7 +806,7 @@ class AccountSyncManager(
         }
     }
 
-    private suspend fun applySyncEnvelopeExtras(remoteJson: String) {
+    private suspend fun applySyncEnvelopeExtras(uid: String, remoteJson: String) {
         val root = JSONObject(remoteJson)
         val currentProfile = db.userProfileDao().getProfileOnce()
         val oldAvatarPath = currentProfile?.customAvatarPath.orEmpty()
@@ -823,6 +827,7 @@ class AccountSyncManager(
             settingsObj.optJSONObject("clock")?.let { clockStore.applyPortableJson(it) }
             settingsObj.optJSONObject("sound")?.let { soundStore.applyPortableJson(it) }
             settingsObj.optJSONObject("training")?.let { trainingStore.applyPortableJson(it) }
+            settingsObj.optJSONObject("listOrder")?.let { listOrderStore.applyPortableJson(uid, it) }
         }
     }
 

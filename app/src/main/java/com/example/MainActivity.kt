@@ -637,16 +637,22 @@ private fun SystemAppShell(
                                         onTogglePause = viewModel::toggleHabitPause,
                                         onSaveHabit = viewModel::saveHabit,
                                         onDeleteHabit = viewModel::deleteHabit,
+                                        onReorderHabits = viewModel::reorderHabits,
                                         contentPadding = PaddingValues(bottom = bottomPad)
                                     )
-                                    AppTab.TASKS -> TasksScreen(
-                                        tasks = tasks,
-                                        onToggleTask = viewModel::toggleTaskComplete,
-                                        onSaveTask = viewModel::saveTask,
-                                        onArchiveTask = viewModel::archiveTask,
-                                        onDeleteTask = viewModel::deleteTask,
-                                        contentPadding = PaddingValues(bottom = bottomPad)
-                                    )
+                                    AppTab.TASKS -> {
+                                        val savedTaskOrder by viewModel.listOrderStore.tasksOrder.collectAsStateWithLifecycle()
+                                        TasksScreen(
+                                            tasks = tasks,
+                                            savedTaskOrder = savedTaskOrder,
+                                            onToggleTask = viewModel::toggleTaskComplete,
+                                            onSaveTask = viewModel::saveTask,
+                                            onArchiveTask = viewModel::archiveTask,
+                                            onDeleteTask = viewModel::deleteTask,
+                                            onReorderTasks = viewModel::reorderTasks,
+                                            contentPadding = PaddingValues(bottom = bottomPad)
+                                        )
+                                    }
                                     AppTab.CALENDAR -> CalendarScreen(
                                         events = plannerEvents,
                                         tasks = tasks,

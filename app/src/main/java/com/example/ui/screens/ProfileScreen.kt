@@ -149,7 +149,7 @@ fun ProfileScreen(
         item {
             MinimalCard {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    UserAvatar(profile = profile, size = 62.dp, showEditBadge = true, onClick = onChangeAvatar)
+                    UserAvatar(profile = profile, size = 62.dp, onClick = onChangeAvatar)
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(profile.name, style = MaterialTheme.typography.titleLarge, color = AppColors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
