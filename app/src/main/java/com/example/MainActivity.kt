@@ -151,6 +151,7 @@ class MainActivity : ComponentActivity() {
             val authScreenStep by viewModel.authScreenStep.collectAsStateWithLifecycle()
             val emailAuthState by viewModel.emailAuthState.collectAsStateWithLifecycle()
             val isGuestSession by viewModel.isGuestSession.collectAsStateWithLifecycle()
+            val isSwitchingAccount by viewModel.isSwitchingAccount.collectAsStateWithLifecycle()
             val profile by viewModel.profile.collectAsStateWithLifecycle()
             val customThemes by viewModel.customThemes.collectAsStateWithLifecycle()
             val glassConfig by viewModel.glassConfig.collectAsStateWithLifecycle()
@@ -221,7 +222,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 CompositionLocalProvider(LocalUse24HourFormat provides resolvedUse24Hour) {
                     when {
-                        !isInitialized || !isAuthChecked || profile == null -> LaunchSplashScreen()
+                        !isInitialized || !isAuthChecked || isSwitchingAccount || profile == null -> LaunchSplashScreen()
                         authUiState.account == null && !isGuestSession -> {
                             AuthScreen(
                                 authState = authUiState,

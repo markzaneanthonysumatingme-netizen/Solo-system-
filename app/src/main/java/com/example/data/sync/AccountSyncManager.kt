@@ -271,6 +271,37 @@ class AccountSyncManager(
         }
     }
 
+    /**
+     * Runs a local account workspace switch with cloud synchronization paused so Room and
+     * preference mutations caused by switching never enqueue uploads to the wrong account.
+     */
+    suspend fun runWithSyncPaused(block: suspend () -> Unit) {
+        syncMutex.withLock {
+            debouncePushJob?.cancel()
+            isApplyingRemote.set(true)
+            try {
+                block()
+            } finally {
+                // Allow Room Flow emissions from workspace swap to settle before resuming uploads.
+                delay(400L)
+                isApplyingRemote.set(false)
+            }
+        }
+    }
+
+    /**
+     * Records which Firebase Auth UID owns the currently active local Room workspace (`null` when
+     * Guest/Local Mode is active). Must be called inside [runWithSyncPaused] after the workspace
+     * swap completes.
+     */
+    fun setActiveWorkspaceOwner(uid: String?) {
+        if (uid.isNullOrBlank()) {
+            prefs.edit().remove(KEY_OWNER_UID).commit()
+        } else {
+            prefs.edit().putString(KEY_OWNER_UID, uid).commit()
+        }
+    }
+
     fun getCurrentLocalOwnerUid(): String = getLocalOwnerUid()
 
     fun onCloudBackupManuallyRestored(restoredJson: String) {
@@ -834,8 +865,8 @@ class AccountSyncManager(
     private suspend fun clearLocalAccountState() {
         isApplyingRemote.set(true)
         try {
-            val oldAvatar = db.userProfileDao().getProfileOnce()?.customAvatarPath.orEmpty()
-            AvatarStorage.deleteAvatarFile(oldAvatar)
+            // Do not delete custom avatar files here because saved per-account workspace snapshots
+            // may still reference them when switching back to that account.
             repository.resetForAccountSwitch()
             clockStore.resetToDefaults()
             soundStore.restoreDefaults(keepImportedFiles = true)
