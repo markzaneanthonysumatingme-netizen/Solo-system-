@@ -69,6 +69,19 @@ class ListOrderStore(context: Context) {
         readOrderForScope(KEY_TASKS_PREFIX, scopeKeyFor(uid))
 
     /**
+     * Clears habit and task display ordering strictly for the currently active scope.
+     * Never deletes or modifies any other account's saved order.
+     */
+    fun clearActiveScope() {
+        prefs.edit()
+            .remove("$KEY_HABITS_PREFIX$activeScopeKey")
+            .remove("$KEY_TASKS_PREFIX$activeScopeKey")
+            .apply()
+        _habitsOrder.value = emptyList()
+        _tasksOrder.value = emptyList()
+    }
+
+    /**
      * Reorders a single habit ID move inside the active scope's full order list,
      * preserving newly created items and ignoring deleted IDs.
      */

@@ -23,6 +23,8 @@ class AlarmActionReceiver : BroadcastReceiver() {
         val soundType = intent.getStringExtra(EXTRA_SOUND_TYPE) ?: AlarmTone.SYSTEM_CHIME.id
         val vibrate = intent.getBooleanExtra(EXTRA_VIBRATE, true)
         val repeatCsv = intent.getStringExtra(EXTRA_REPEAT_CSV).orEmpty()
+        val intentCustomSoundUri = intent.getStringExtra(EXTRA_CUSTOM_SOUND_URI).orEmpty()
+        val intentSoundId = intent.getStringExtra(EXTRA_SOUND_ID).orEmpty()
         val notifId = 4000 + alarmId.toInt().coerceAtLeast(0)
 
         when (intent.action) {
@@ -48,8 +50,8 @@ class AlarmActionReceiver : BroadcastReceiver() {
                     volume = resolvedVolume,
                     snoozeMins = mins,
                     kind = AlarmForegroundService.KIND_CUSTOM,
-                    customSoundUri = meta.customSoundUri,
-                    soundId = meta.soundId
+                    customSoundUri = meta.customSoundUri.ifBlank { intentCustomSoundUri },
+                    soundId = meta.soundId.ifBlank { intentSoundId }
                 )
             }
             else -> {
@@ -101,8 +103,8 @@ class AlarmActionReceiver : BroadcastReceiver() {
                             volume = resolvedVolume,
                             snoozeMins = meta.snoozeMinutes,
                             kind = AlarmForegroundService.KIND_CUSTOM,
-                            customSoundUri = meta.customSoundUri,
-                            soundId = meta.soundId
+                            customSoundUri = meta.customSoundUri.ifBlank { intentCustomSoundUri },
+                            soundId = meta.soundId.ifBlank { intentSoundId }
                         )
                     } finally {
                         pendingResult.finish()
@@ -123,5 +125,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
         const val EXTRA_VIBRATE = "extra_alarm_vibrate"
         const val EXTRA_REPEAT_CSV = "extra_alarm_repeat_csv"
         const val EXTRA_SNOOZE_MINS = "extra_snooze_mins"
+        const val EXTRA_CUSTOM_SOUND_URI = "extra_alarm_custom_sound_uri"
+        const val EXTRA_SOUND_ID = "extra_alarm_sound_id"
     }
 }

@@ -24,7 +24,8 @@ data class WorkspaceSwitchResult(
     val switched: Boolean,
     val restoredExistingSnapshot: Boolean,
     val previousScope: String,
-    val activeScope: String
+    val activeScope: String,
+    val errorMessage: String? = null
 )
 
 /**
@@ -194,11 +195,21 @@ class AccountWorkspaceStore(
         }
 
         // 1. Persist outgoing workspace snapshot before touching live tables.
-        saveCurrentWorkspace(
+        val savedOutgoing = saveCurrentWorkspace(
             scope = currentScope,
             db = db,
             exportPortableSettings = exportPortableSettings
         )
+        if (!savedOutgoing) {
+            Log.e(TAG, "Aborting workspace switch from $currentScope to $targetScope: outgoing snapshot could not be saved")
+            return@withContext WorkspaceSwitchResult(
+                switched = false,
+                restoredExistingSnapshot = false,
+                previousScope = currentScope,
+                activeScope = currentScope,
+                errorMessage = "Could not save your current account's local workspace before switching. Existing data was preserved—free up storage and try again."
+            )
+        }
 
         // 2. Clear live Room tables & preference stores (never deleting avatar files on disk).
         repository.resetForAccountSwitch()
@@ -331,22 +342,24 @@ class AccountWorkspaceStore(
     private fun snapshotFile(scope: String): File = File(workspaceDir, "workspace_$scope.json")
 
     private fun writeAtomic(target: File, content: String): Boolean {
-        val temp = File(target.parentFile, "${target.name}.tmp")
+        val parent = target.parentFile ?: return false
+        val temp = File(parent, "${target.name}.tmp")
         return try {
-            temp.writeText(content, Charsets.UTF_8)
-            if (target.exists() && !target.delete()) {
-                // On platforms where renameTo won't replace directly, fall back to direct overwrite.
-                target.writeText(content, Charsets.UTF_8)
-                temp.delete()
-                return true
+            java.io.FileOutputStream(temp).use { fos ->
+                fos.write(content.toByteArray(Charsets.UTF_8))
+                fos.flush()
+                fos.fd.sync()
             }
-            if (!temp.renameTo(target)) {
-                target.writeText(content, Charsets.UTF_8)
+            if (temp.renameTo(target)) {
+                true
+            } else {
+                // Never delete the existing target before a successful replacement.
                 temp.delete()
+                Log.e(TAG, "Atomic rename failed for ${target.name}; existing snapshot preserved")
+                false
             }
-            true
         } catch (e: Exception) {
-            temp.delete()
+            runCatching { temp.delete() }
             Log.e(TAG, "Atomic write failed for ${target.name}", e)
             false
         }

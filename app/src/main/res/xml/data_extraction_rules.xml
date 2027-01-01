@@ -1,19 +1,42 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   Android 12+ (API 31+) Auto Backup and device-to-device transfer rules.
+   Excludes sensitive workspace snapshots (passcode hashes/salts, session lock, hashed UIDs),
+   the local Room database (which contains user_profile passcode fields and account-bound records
+   that would lose ownership mapping if restored without excluded workspace prefs), account/sync/order
+   SharedPreferences containing Firebase UIDs, device-local DND/widget state, and large local audio.
+   Non-sensitive app preferences (glass, UI, clock/alarm settings, sound settings, training prefs)
+   remain eligible for backup and transfer.
+   Signed-in accounts restore their records via Firestore sync/backup; Guest/Local Mode users
+   should use in-app JSON Export/Import for off-device backups.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="file" path="account_workspaces" />
+        <exclude domain="file" path="imported_sounds" />
+        <exclude domain="file" path="avatars" />
+        <exclude domain="database" path="solo_system_db" />
+        <exclude domain="database" path="solo_system_db-wal" />
+        <exclude domain="database" path="solo_system_db-shm" />
+        <exclude domain="sharedpref" path="system_account_workspace_prefs.xml" />
+        <exclude domain="sharedpref" path="system_profile_separation_prefs.xml" />
+        <exclude domain="sharedpref" path="system_cloud_sync_prefs.xml" />
+        <exclude domain="sharedpref" path="system_list_order_prefs.xml" />
+        <exclude domain="sharedpref" path="system_sleep_dnd_prefs.xml" />
+        <exclude domain="sharedpref" path="system_widget_snapshot.xml" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="file" path="account_workspaces" />
+        <exclude domain="file" path="imported_sounds" />
+        <exclude domain="file" path="avatars" />
+        <exclude domain="database" path="solo_system_db" />
+        <exclude domain="database" path="solo_system_db-wal" />
+        <exclude domain="database" path="solo_system_db-shm" />
+        <exclude domain="sharedpref" path="system_account_workspace_prefs.xml" />
+        <exclude domain="sharedpref" path="system_profile_separation_prefs.xml" />
+        <exclude domain="sharedpref" path="system_cloud_sync_prefs.xml" />
+        <exclude domain="sharedpref" path="system_list_order_prefs.xml" />
+        <exclude domain="sharedpref" path="system_sleep_dnd_prefs.xml" />
+        <exclude domain="sharedpref" path="system_widget_snapshot.xml" />
     </device-transfer>
-    -->
 </data-extraction-rules>

@@ -419,7 +419,7 @@ fun GeneralSettingsScreen(
                 MinimalCard {
                     Text("Reset Data", style = MaterialTheme.typography.titleMedium, color = AppColors.danger)
                     Spacer(Modifier.height(4.dp))
-                    Text("Deletes all local tasks, habits, events, countdowns, goals, wallets, and sleep records.", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                    Text("Deletes local records, profile details, local passcode, alarms/reminders, custom list ordering, and preferences for the current workspace only. Other accounts and cloud backups are kept.", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                     Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = { showResetConfirm = true },
@@ -437,8 +437,8 @@ fun GeneralSettingsScreen(
     }
     if (showResetConfirm) {
         ConfirmDeleteDialog(
-            title = "Reset All Data?",
-            message = "This permanently clears your local records. Export a JSON backup first if you want to keep a copy.",
+            title = "Reset All Local Data?",
+            message = "This permanently clears local records, profile details, local passcode, scheduled alarms/reminders, custom list order, and app preferences for this workspace only. Other accounts on this device and cloud backups are not deleted. Export a JSON backup first if you want a copy.",
             confirmLabel = "Reset",
             onConfirm = { onResetAllData(); showResetConfirm = false },
             onDismiss = { showResetConfirm = false }

@@ -97,6 +97,8 @@ class AlarmRingingActivity : ComponentActivity() {
         val volume = intent.getFloatExtra(AlarmForegroundService.EXTRA_VOLUME, 0.85f)
         val snoozeMins = intent.getIntExtra(AlarmForegroundService.EXTRA_SNOOZE_MINS, 10)
         val kind = intent.getStringExtra(AlarmForegroundService.EXTRA_KIND) ?: AlarmForegroundService.KIND_CUSTOM
+        val customSoundUri = intent.getStringExtra(AlarmForegroundService.EXTRA_CUSTOM_SOUND_URI).orEmpty()
+        val soundId = intent.getStringExtra(AlarmForegroundService.EXTRA_SOUND_ID).orEmpty()
 
         setContent {
             AlarmRingingScreen(
@@ -114,7 +116,9 @@ class AlarmRingingActivity : ComponentActivity() {
                         vibrate = vibrate,
                         volume = volume,
                         snoozeMins = snoozeMins,
-                        kind = kind
+                        kind = kind,
+                        customSoundUri = customSoundUri,
+                        soundId = soundId
                     )
                     finish()
                 },
@@ -129,7 +133,9 @@ class AlarmRingingActivity : ComponentActivity() {
                         vibrate = vibrate,
                         volume = volume,
                         snoozeMins = snoozeMins,
-                        kind = kind
+                        kind = kind,
+                        customSoundUri = customSoundUri,
+                        soundId = soundId
                     )
                     finish()
                 }

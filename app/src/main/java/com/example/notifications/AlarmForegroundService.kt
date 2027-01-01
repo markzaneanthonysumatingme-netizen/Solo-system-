@@ -22,6 +22,7 @@ import com.example.data.repository.System4Repository
 import com.example.ui.AlarmRingingActivity
 import com.example.util.SleepDndHelper
 import com.example.util.SoundManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,6 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Reliable foreground service for looping alarm playback, vibration, wake lock,
@@ -39,39 +41,55 @@ class AlarmForegroundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var wakeLock: PowerManager.WakeLock? = null
     private var autoStopJob: Job? = null
+    private var sleepCleanupJob: Job? = null
     private var vibrator: Vibrator? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action ?: ACTION_START
-        val alarmId = intent?.getLongExtra(EXTRA_ALARM_ID, 0L) ?: 0L
-        val scheduleId = intent?.getLongExtra(EXTRA_SCHEDULE_ID, 0L) ?: 0L
-        val label = intent?.getStringExtra(EXTRA_LABEL) ?: "SYSTEM Alarm"
-        val soundType = intent?.getStringExtra(EXTRA_SOUND_TYPE) ?: AlarmTone.SYSTEM_CHIME.id
-        val vibrate = intent?.getBooleanExtra(EXTRA_VIBRATE, true) ?: true
-        val volume = intent?.getFloatExtra(EXTRA_VOLUME, 0.85f) ?: 0.85f
-        val snoozeMins = (intent?.getIntExtra(EXTRA_SNOOZE_MINS, 10) ?: 10).coerceIn(1, 60)
-        val kind = intent?.getStringExtra(EXTRA_KIND) ?: KIND_CUSTOM
-        val customSoundUri = intent?.getStringExtra(EXTRA_CUSTOM_SOUND_URI).orEmpty()
-        val soundId = intent?.getStringExtra(EXTRA_SOUND_ID).orEmpty()
+        // Guard against null-intent OS restarts or blank actions so phantom alarms never fire.
+        val action = intent?.action?.takeIf { it.isNotBlank() } ?: run {
+            stopAlarmMedia()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
+        val alarmId = intent.getLongExtra(EXTRA_ALARM_ID, 0L)
+        val scheduleId = intent.getLongExtra(EXTRA_SCHEDULE_ID, 0L)
+        val label = intent.getStringExtra(EXTRA_LABEL) ?: "SYSTEM Alarm"
+        val soundType = intent.getStringExtra(EXTRA_SOUND_TYPE) ?: AlarmTone.SYSTEM_CHIME.id
+        val vibrate = intent.getBooleanExtra(EXTRA_VIBRATE, true)
+        val volume = intent.getFloatExtra(EXTRA_VOLUME, 0.85f)
+        val snoozeMins = intent.getIntExtra(EXTRA_SNOOZE_MINS, 10).coerceIn(1, 60)
+        val kind = intent.getStringExtra(EXTRA_KIND) ?: KIND_CUSTOM
+        val customSoundUri = intent.getStringExtra(EXTRA_CUSTOM_SOUND_URI).orEmpty()
+        val soundId = intent.getStringExtra(EXTRA_SOUND_ID).orEmpty()
 
         when (action) {
             ACTION_STOP -> {
                 stopAlarmMedia()
-                if (kind == KIND_SLEEP_WAKE) {
-                    val pendingResultScope = CoroutineScope(Dispatchers.IO)
-                    pendingResultScope.launch {
-                        try {
-                            SleepDndHelper.restorePreviousDnd(applicationContext)
-                            val db = SoloSystemDatabase.getInstance(applicationContext)
-                            System4Repository(db).completeSleepMode()
-                        } catch (_: Throwable) {}
-                    }
-                }
                 sendBroadcast(Intent(ACTION_RINGING_DISMISSED).setPackage(packageName))
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                if (kind == KIND_SLEEP_WAKE) {
+                    sleepCleanupJob?.cancel()
+                    sleepCleanupJob = serviceScope.launch {
+                        try {
+                            withTimeoutOrNull(SLEEP_CLEANUP_TIMEOUT_MS) {
+                                sleepWakeCleanup(applicationContext)
+                            }
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Throwable) {
+                            // Ensure service still terminates cleanly even if DND/DB cleanup fails.
+                        } finally {
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopSelf(startId)
+                        }
+                    }
+                } else {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf(startId)
+                }
                 return START_NOT_STICKY
             }
             ACTION_SNOOZE -> {
@@ -84,14 +102,16 @@ class AlarmForegroundService : Service() {
                     vibrate = vibrate,
                     volume = volume,
                     snoozeMins = snoozeMins,
-                    kind = kind
+                    kind = kind,
+                    customSoundUri = customSoundUri,
+                    soundId = soundId
                 )
                 sendBroadcast(Intent(ACTION_RINGING_DISMISSED).setPackage(packageName))
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                stopSelf(startId)
                 return START_NOT_STICKY
             }
-            else -> {
+            ACTION_START -> {
                 ensureRingingChannel(this)
                 val notif = buildRingingNotification(
                     alarmId = alarmId,
@@ -116,9 +136,15 @@ class AlarmForegroundService : Service() {
                     stopAlarmMedia()
                     sendBroadcast(Intent(ACTION_RINGING_DISMISSED).setPackage(packageName))
                     stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    stopSelf(startId)
                 }
-                return START_STICKY
+                return START_NOT_STICKY
+            }
+            else -> {
+                stopAlarmMedia()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+                return START_NOT_STICKY
             }
         }
     }
@@ -309,6 +335,14 @@ class AlarmForegroundService : Service() {
         const val EXTRA_KIND = "extra_service_kind"
         const val EXTRA_CUSTOM_SOUND_URI = "extra_service_custom_sound_uri"
         const val EXTRA_SOUND_ID = "extra_service_sound_id"
+
+        private const val SLEEP_CLEANUP_TIMEOUT_MS = 5_000L
+
+        internal var sleepWakeCleanup: suspend (Context) -> Unit = { ctx ->
+            SleepDndHelper.restorePreviousDnd(ctx)
+            val db = SoloSystemDatabase.getInstance(ctx)
+            System4Repository(db).completeSleepMode()
+        }
 
         fun startRinging(
             context: Context,

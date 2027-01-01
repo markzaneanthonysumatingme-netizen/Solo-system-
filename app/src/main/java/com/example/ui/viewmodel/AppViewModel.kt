@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.auth.AccountProfileSeparationStore
 import com.example.data.auth.AccountWorkspaceStore
 import com.example.data.auth.AuthScreenStep
+import com.example.data.auth.AuthTransitionCoordinator
 import com.example.data.auth.EmailAuthManager
 import com.example.data.auth.EmailAuthResult
 import com.example.data.auth.EmailAuthUiState
@@ -354,46 +355,38 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val profileSeparationStore = AccountProfileSeparationStore(application)
     private val workspaceStore = AccountWorkspaceStore(application)
     private val authTransitionMutex = Mutex()
+    private val authCoordinator = AuthTransitionCoordinator(authTransitionMutex)
 
     private var lastObservedAuthUid: String? = null
     private var firebaseAuth: FirebaseAuth? = null
     private val authStateListener = FirebaseAuth.AuthStateListener { auth ->
         val account = auth.currentUser.toGoogleAccountInfo()
-        val newUid = account?.uid
-        if (newUid != lastObservedAuthUid) {
-            lastObservedAuthUid = newUid
-            _cloudBackupState.value = CloudBackupUiState()
-        }
         if (account != null) {
-            if (_isInitialized.value && workspaceStore.needsSwitch(account.uid)) {
-                _isSwitchingAccount.value = true
-            }
-            _isGuestSession.value = false
-            _authUiState.update { current ->
-                current.copy(account = account)
-            }
             _isAuthChecked.value = true
+            // Do NOT publish the incoming account or clear Guest Mode here.
+            // Identity, workspace, Room DB, and sync are published atomically only after switch succeeds.
             if (_isInitialized.value) {
                 activateSignedInAccount(account)
             }
         } else {
-            _authUiState.update { current ->
-                current.copy(account = null)
-            }
             _isAuthChecked.value = true
             syncManager.stop()
+            // Avoid overwriting UI identity mid-transition (signOutGoogle / continueWithoutAccount manage it atomically).
+            if (!authCoordinator.isTransitionLocked()) {
+                lastObservedAuthUid = null
+                authCoordinator.recordSignedOutOrGuest(guestSession = _isGuestSession.value)
+                _cloudBackupState.value = CloudBackupUiState()
+                _authUiState.update { current ->
+                    current.copy(account = null)
+                }
+            }
         }
     }
 
     init {
         firebaseAuth = GoogleAuthManager.getFirebaseAuthOrNull(getApplication())
-        firebaseAuth?.let { auth ->
-            val initialAccount = auth.currentUser.toGoogleAccountInfo()
-            lastObservedAuthUid = initialAccount?.uid
-            listOrderStore.activateScopeForAccount(initialAccount?.uid)
-            _authUiState.value = GoogleAuthUiState(account = initialAccount)
-            auth.addAuthStateListener(authStateListener)
-        }
+        val initialAccount = firebaseAuth?.currentUser.toGoogleAccountInfo()
+        firebaseAuth?.addAuthStateListener(authStateListener)
         _isAuthChecked.value = true
 
         viewModelScope.launch {
@@ -416,17 +409,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 prefs.edit().putBoolean("applied_glassmorphism_v1", true).apply()
             }
             SoundManager.initialize(getApplication())
-            val initialAcc = _authUiState.value.account
             workspaceStore.inferAndPersistInitialScopeIfNeeded(
-                signedInUid = initialAcc?.uid,
+                signedInUid = initialAccount?.uid,
                 syncLocalOwnerUid = syncManager.getCurrentLocalOwnerUid()
             )
-            // Ensure the live local workspace always matches the current auth state before revealing UI.
-            authTransitionMutex.withLock {
-                switchWorkspaceTo(
-                    targetUid = initialAcc?.uid,
-                    incomingAccount = initialAcc
+            // Ensure the live local workspace matches the current auth state before publishing identity or starting sync.
+            var initialSwitchSucceeded = false
+            authCoordinator.runExclusive {
+                initialSwitchSucceeded = switchWorkspaceTo(
+                    targetUid = initialAccount?.uid,
+                    incomingAccount = initialAccount
                 )
+                if (initialSwitchSucceeded) {
+                    lastObservedAuthUid = initialAccount?.uid
+                    authCoordinator.seedInitialState(account = initialAccount, guestSession = false)
+                    _authUiState.update { it.copy(account = initialAccount) }
+                } else {
+                    authCoordinator.seedInitialState(account = null, guestSession = false)
+                }
             }
             val activeProf = repository.getProfileOnce() ?: prof
             SoundManager.applySoundPreferences(soundStore.preferences.value)
@@ -434,8 +434,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             SystemAlarmScheduler.scheduleAll(getApplication(), activeProf)
             _isInitialized.value = true
             refreshWidget()
-            if (initialAcc != null) {
-                syncManager.startForAccount(initialAcc)
+            if (initialSwitchSucceeded && initialAccount != null) {
+                syncManager.startForAccount(initialAccount)
             } else {
                 syncManager.stop()
             }
@@ -580,13 +580,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Atomically saves the outgoing account's (or Guest's) full local workspace and loads the
      * target account's (or Guest's) isolated workspace while cloud sync is paused.
+     * Returns `true` if switching succeeded (or was already on the target scope), or `false` if
+     * persisting the outgoing workspace failed so callers can abort without data loss or leaks.
      * Caller must hold [authTransitionMutex].
      */
     private suspend fun switchWorkspaceTo(
         targetUid: String?,
         incomingAccount: GoogleAccountInfo?
-    ) {
+    ): Boolean {
         var didSwitch = false
+        var switchError: String? = null
         syncManager.runWithSyncPaused {
             val result = workspaceStore.switchWorkspace(
                 db = repository.db,
@@ -596,6 +599,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 applyPortableSettings = ::applyPortableWorkspaceSettings,
                 resetPortableSettings = ::resetPortableWorkspaceSettings
             )
+            if (result.errorMessage != null) {
+                switchError = result.errorMessage
+                return@runWithSyncPaused
+            }
             didSwitch = result.switched
 
             if (result.switched) {
@@ -636,6 +643,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             syncManager.setActiveWorkspaceOwner(targetUid)
         }
 
+        val err = switchError
+        if (err != null) {
+            _authUiState.update { it.copy(isBusy = false, errorMessage = err, statusMessage = null) }
+            showToast(err)
+            SoundManager.playInteraction(SoundInteractionType.ERROR)
+            return false
+        }
+
         if (didSwitch) {
             val updatedProf = repository.getProfileOnce()
             if (updatedProf != null) {
@@ -645,21 +660,56 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             SoundManager.applySoundPreferences(soundStore.preferences.value)
             refreshWidget()
         }
+        return true
     }
 
-    private fun activateSignedInAccount(account: GoogleAccountInfo) {
+    private fun activateSignedInAccount(
+        account: GoogleAccountInfo,
+        onPublished: (() -> Unit)? = null
+    ) {
         viewModelScope.launch {
-            _isSwitchingAccount.value = true
-            try {
-                authTransitionMutex.withLock {
-                    switchWorkspaceTo(
-                        targetUid = account.uid,
-                        incomingAccount = account
-                    )
-                    syncManager.startForAccount(account)
+            val outcome = authCoordinator.activateAccount(
+                incoming = account,
+                needsWorkspaceSwitch = workspaceStore::needsSwitch,
+                switchWorkspace = { targetUid, incoming ->
+                    switchWorkspaceTo(targetUid = targetUid, incomingAccount = incoming)
+                },
+                onTransitionStarted = {
+                    _isSwitchingAccount.value = true
+                },
+                onPublishAccount = { published, uidChanged ->
+                    if (uidChanged || lastObservedAuthUid != published.uid) {
+                        lastObservedAuthUid = published.uid
+                        _cloudBackupState.value = CloudBackupUiState()
+                    }
+                    _isGuestSession.value = false
+                    _authUiState.update { current ->
+                        current.copy(
+                            account = published,
+                            isBusy = false,
+                            errorMessage = null,
+                            statusMessage = null
+                        )
+                    }
+                },
+                onStartSync = { published ->
+                    syncManager.startForAccount(published)
+                },
+                onSwitchFailed = { previous, preservedGuest ->
+                    _isGuestSession.value = preservedGuest
+                    _authUiState.update { current ->
+                        current.copy(
+                            account = previous,
+                            isBusy = false
+                        )
+                    }
+                },
+                onTransitionFinished = {
+                    _isSwitchingAccount.value = false
                 }
-            } finally {
-                _isSwitchingAccount.value = false
+            )
+            if (outcome.succeeded) {
+                onPublished?.invoke()
             }
         }
     }
@@ -694,7 +744,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         syncManager.flushBeforeSignOut()
                         syncManager.stop()
-                        switchWorkspaceTo(targetUid = null, incomingAccount = null)
+                        val switched = switchWorkspaceTo(targetUid = null, incomingAccount = null)
+                        if (!switched) {
+                            syncManager.startForAccount(activeAccount)
+                            return@withLock
+                        }
                         GoogleAuthManager.signOut(getApplication())
                         lastObservedAuthUid = null
                         _cloudBackupState.value = CloudBackupUiState()
@@ -710,7 +764,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
                         syncManager.stop()
-                        switchWorkspaceTo(targetUid = null, incomingAccount = null)
+                        val switched = switchWorkspaceTo(targetUid = null, incomingAccount = null)
+                        if (!switched) {
+                            return@withLock
+                        }
                     }
 
                     _authUiState.update {
@@ -721,6 +778,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             statusMessage = null
                         )
                     }
+                    authCoordinator.recordSignedOutOrGuest(guestSession = true)
                     _isGuestSession.value = true
                     SoundManager.playInteraction(SoundInteractionType.BUTTON)
                 }
@@ -739,20 +797,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 when (val result = GoogleAuthManager.signInWithGoogle(activityContext)) {
                     is GoogleAuthResult.Success -> {
-                        _isGuestSession.value = false
-                        _authUiState.update {
-                            it.copy(
-                                account = result.account,
-                                isBusy = false,
-                                errorMessage = null,
-                                statusMessage = null
-                            )
-                        }
                         val label = result.account.displayName.ifBlank {
                             result.account.email.ifBlank { "Google Account" }
                         }
-                        showToast("Signed in as $label")
-                        SoundManager.playInteraction(SoundInteractionType.SUCCESS)
+                        // Defer publishing account identity until workspace switch succeeds.
+                        activateSignedInAccount(result.account) {
+                            showToast("Signed in as $label")
+                            SoundManager.playInteraction(SoundInteractionType.SUCCESS)
+                        }
                     }
                     is GoogleAuthResult.Cancelled -> {
                         _authUiState.update {
@@ -791,7 +843,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             try {
                 val warning = authTransitionMutex.withLock {
-                    val signingOutUid = _authUiState.value.account?.uid?.takeIf { it.isNotBlank() }
+                    val signingOutAccount = _authUiState.value.account ?: firebaseAuth?.currentUser.toGoogleAccountInfo()
+                    val signingOutUid = signingOutAccount?.uid?.takeIf { it.isNotBlank() }
                         ?: syncManager.getCurrentLocalOwnerUid()
                     // Flush any pending local changes to Firestore before detaching auth session.
                     syncManager.flushBeforeSignOut()
@@ -804,7 +857,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     // Save outgoing account workspace and isolate live storage to Guest before clearing auth.
-                    switchWorkspaceTo(targetUid = null, incomingAccount = null)
+                    val switched = switchWorkspaceTo(targetUid = null, incomingAccount = null)
+                    if (!switched) {
+                        if (signingOutAccount != null) {
+                            syncManager.startForAccount(signingOutAccount)
+                        }
+                        return@withLock null
+                    }
                     val signOutWarning = GoogleAuthManager.signOut(context)
                     lastObservedAuthUid = null
                     _isGuestSession.value = false
@@ -819,10 +878,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             statusMessage = signOutWarning
                         )
                     }
+                    authCoordinator.recordSignedOutOrGuest(guestSession = false)
                     signOutWarning
                 }
-                showToast(warning ?: "Signed out")
-                SoundManager.playInteraction(SoundInteractionType.BUTTON)
+                if (_authUiState.value.errorMessage == null) {
+                    showToast(warning ?: "Signed out")
+                    SoundManager.playInteraction(SoundInteractionType.BUTTON)
+                }
             } finally {
                 _authUiState.update { if (it.isBusy) it.copy(isBusy = false) else it }
                 _isSwitchingAccount.value = false
@@ -881,14 +943,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 when (result) {
                     is EmailAuthResult.Success -> {
-                        _isGuestSession.value = false
-                        _authUiState.update {
-                            it.copy(account = result.account, isBusy = false, errorMessage = null, statusMessage = null)
-                        }
                         _emailAuthState.value = EmailAuthUiState()
                         _authScreenStep.value = AuthScreenStep.CHOICE
-                        showToast(if (current.isCreateMode) "Account created" else "Signed in")
-                        SoundManager.playInteraction(SoundInteractionType.SUCCESS)
+                        // Defer publishing account identity until workspace switch succeeds.
+                        activateSignedInAccount(result.account) {
+                            showToast(if (current.isCreateMode) "Account created" else "Signed in")
+                            SoundManager.playInteraction(SoundInteractionType.SUCCESS)
+                        }
                     }
                     is EmailAuthResult.Error -> {
                         _emailAuthState.update { it.copy(isBusy = false, errorMessage = result.message) }
@@ -2648,34 +2709,69 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetAllData() {
         viewModelScope.launch {
-            repository.resetAllPersonalData()
+            val app = getApplication<Application>()
+            authTransitionMutex.withLock {
+                syncManager.runWithSyncPaused {
+                    val existingAlarms = repository.db.alarmDao().getAllOnce()
+                    val existingSleepSchedules = repository.db.sleepScheduleDao().getAllOnce()
+                    SystemAlarmScheduler.cancelAllAlarmsAndReminders(app, existingAlarms, existingSleepSchedules)
+                    SoundManager.stopPreview()
+                    SoundManager.stopLoopingAlarm()
+                    androidx.core.app.NotificationManagerCompat.from(app).cancelAll()
+                    if (SleepDndHelper.isDndAppliedBySystem(app)) {
+                        SleepDndHelper.restorePreviousDnd(app)
+                    }
+                    resetFocusTimer()
+
+                    repository.resetAllPersonalData()
+                    listOrderStore.clearActiveScope()
+                    resetPortableWorkspaceSettings()
+
+                    val activeUid = _authUiState.value.account?.uid?.takeIf { it.isNotBlank() }
+                    if (activeUid == null || profileSeparationStore.isGuestModeActive()) {
+                        profileSeparationStore.saveGuestIdentity(ProfileIdentitySnapshot())
+                    } else {
+                        profileSeparationStore.clearAccountIdentity(activeUid)
+                    }
+
+                    val activeScope = workspaceStore.getActiveScopeOrNull()
+                        ?: AccountWorkspaceStore.scopeForUid(activeUid)
+                    workspaceStore.saveCurrentWorkspace(
+                        scope = activeScope,
+                        db = repository.db,
+                        exportPortableSettings = ::exportPortableWorkspaceSettings
+                    )
+
+                    repository.getProfileOnce()?.let { defaultProf ->
+                        SoundManager.applySettings(defaultProf)
+                    }
+                    SoundManager.applySoundPreferences(soundStore.preferences.value)
+                }
+            }
             refreshWidget()
             SoundManager.playInteraction(SoundInteractionType.DELETE)
-            showToast("All data reset to defaults")
+            showToast("All local data reset for this workspace")
         }
     }
 
     private fun refreshWidget() {
         viewModelScope.launch(Dispatchers.IO) {
-            val p = repository.getProfileOnce() ?: return@launch
-            val today = DateTimeUtils.localEpochDay()
-            val allTasks = tasks.value
-            val todayTasks = allTasks.filter { !it.isArchived && (it.dueEpochDay == today || it.dueEpochDay == 0L) }
-            val tasksDone = todayTasks.count { it.isCompleted }
-            val activeHabits = habits.value.filter { !it.isPaused }
-            val logToday = habitLogs.value.filter { it.epochDay == today }.map { it.habitId }.toSet()
-            val habitsDone = activeHabits.count { logToday.contains(it.id) }
-            val total = todayTasks.size + activeHabits.size
-            val done = tasksDone + habitsDone
-            val pct = if (total > 0) ((done.toFloat() / total) * 100f).toInt() else 0
-            SystemWidgetUpdater.saveAndRefresh(
-                context = getApplication(),
-                displayName = p.name,
-                tasksSummary = "$tasksDone/${todayTasks.size} tasks",
-                habitsSummary = "$habitsDone/${activeHabits.size} habits",
-                completionPercent = pct,
-                streakDays = p.streakDays
-            )
+            try {
+                val snapshot = SystemWidgetUpdater.computeSnapshot(
+                    repository = repository,
+                    todayEpochDay = DateTimeUtils.localEpochDay()
+                ) ?: return@launch
+                SystemWidgetUpdater.saveAndRefresh(
+                    context = getApplication(),
+                    displayName = snapshot.displayName,
+                    tasksSummary = snapshot.tasksSummary,
+                    habitsSummary = snapshot.habitsSummary,
+                    completionPercent = snapshot.completionPercent,
+                    streakDays = snapshot.streakDays
+                )
+            } catch (_: Throwable) {
+                // Keep previously persisted widget snapshot intact if a background read fails.
+            }
         }
     }
 

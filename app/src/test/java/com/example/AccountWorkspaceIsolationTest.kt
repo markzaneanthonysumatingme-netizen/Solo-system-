@@ -334,6 +334,93 @@ class AccountWorkspaceIsolationTest {
         assertEquals(avatarFile.absolutePath, db.userProfileDao().getProfileOnce()!!.customAvatarPath)
     }
 
+    @Test
+    fun switchWorkspace_abortsWithoutDataLoss_whenSnapshotWriteFails() = runTest {
+        repository.ensureInitialized()
+        workspaceStore.inferAndPersistInitialScopeIfNeeded("uid_alice", "uid_alice")
+        val aliceScope = AccountWorkspaceStore.scopeForUid("uid_alice")
+        listOrderStore.activateScopeForAccount("uid_alice")
+
+        val h1 = db.habitDao().insert(HabitEntity(name = "Alice Critical Habit", currentStreak = 9))
+        val t1 = db.taskDao().insert(TaskEntity(title = "Alice Critical Task"))
+        repository.updateProfile { it.copy(name = "Alice", email = "alice@gmail.com", streakDays = 9) }
+        fakeSettings = JSONObject().put("theme", "alice_custom")
+        listOrderStore.saveHabitsOrder(listOf(h1))
+
+        // Block atomic temp file with a non-empty directory so FileOutputStream fails even as root.
+        val tempBlocker = File(workspaceDir, "workspace_$aliceScope.json.tmp")
+        tempBlocker.mkdirs()
+        File(tempBlocker, "blocker").writeText("locked")
+
+        var resetSettingsCalled = false
+        val result = workspaceStore.switchWorkspace(
+            db = db,
+            repository = repository,
+            targetUid = "uid_bob",
+            exportPortableSettings = { JSONObject(fakeSettings.toString()) },
+            applyPortableSettings = { incoming -> fakeSettings = JSONObject(incoming.toString()) },
+            resetPortableSettings = {
+                resetSettingsCalled = true
+                fakeSettings = JSONObject().put("theme", "default")
+            }
+        )
+
+        assertFalse("Switch must abort when outgoing snapshot save fails", result.switched)
+        assertFalse(result.restoredExistingSnapshot)
+        assertTrue("Recoverable error message must be returned", !result.errorMessage.isNullOrBlank())
+        assertEquals(aliceScope, result.previousScope)
+        assertEquals(aliceScope, result.activeScope)
+        assertEquals(aliceScope, workspaceStore.getActiveScopeOrNull())
+        assertFalse("Portable settings must NOT be reset on failed save", resetSettingsCalled)
+        assertEquals("alice_custom", fakeSettings.getString("theme"))
+        assertEquals(listOf("Alice Critical Habit"), db.habitDao().getAllOnce().map { it.name })
+        assertEquals(listOf("Alice Critical Task"), db.taskDao().getAllOnce().map { it.title })
+        assertEquals("Alice", db.userProfileDao().getProfileOnce()!!.name)
+        assertEquals(9, db.userProfileDao().getProfileOnce()!!.streakDays)
+        assertEquals(listOf(h1), listOrderStore.habitsOrder.value)
+        assertEquals(t1, db.taskDao().getAllOnce().first().id)
+
+        tempBlocker.deleteRecursively()
+    }
+
+    @Test
+    fun saveCurrentWorkspace_preservesPreviousValidSnapshot_whenSubsequentWriteFails() = runTest {
+        repository.ensureInitialized()
+        val aliceScope = AccountWorkspaceStore.scopeForUid("uid_alice")
+        workspaceStore.setActiveScope(aliceScope)
+
+        db.habitDao().insert(HabitEntity(name = "Original Alice Habit"))
+        assertTrue(
+            workspaceStore.saveCurrentWorkspace(
+                scope = aliceScope,
+                db = db,
+                exportPortableSettings = { JSONObject().put("theme", "v1") }
+            )
+        )
+        val snapshotFile = File(workspaceDir, "workspace_$aliceScope.json")
+        assertTrue(snapshotFile.exists())
+        val originalRaw = snapshotFile.readText(Charsets.UTF_8)
+        assertTrue(originalRaw.contains("Original Alice Habit"))
+
+        // Now block the temp file so the next write fails.
+        val tempBlocker = File(workspaceDir, "workspace_$aliceScope.json.tmp")
+        tempBlocker.mkdirs()
+        File(tempBlocker, "blocker").writeText("locked")
+
+        db.habitDao().insert(HabitEntity(name = "New Unsaved Habit"))
+        val saved = workspaceStore.saveCurrentWorkspace(
+            scope = aliceScope,
+            db = db,
+            exportPortableSettings = { JSONObject().put("theme", "v2") }
+        )
+
+        assertFalse(saved)
+        assertTrue("Previous valid snapshot must never be deleted on failed save", snapshotFile.exists())
+        assertEquals(originalRaw, snapshotFile.readText(Charsets.UTF_8))
+
+        tempBlocker.deleteRecursively()
+    }
+
     companion object {
         private const val TEST_WORKSPACE_PREFS = "test_system_account_workspace_prefs"
     }

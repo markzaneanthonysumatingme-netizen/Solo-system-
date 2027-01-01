@@ -689,9 +689,19 @@ class System4Repository(val db: SoloSystemDatabase) {
             db.savingsContributionDao().deleteAll()
             db.savingsGoalDao().deleteAll()
             db.walletTransactionDao().deleteAll()
+            db.walletCategoryDao().deleteAll()
             db.walletDao().deleteAll()
             db.customThemeDao().deleteAll()
             db.exchangeRateDao().deleteAll()
+            db.userProfileDao().upsert(
+                UserProfileEntity(
+                    notifDailyEnabled = false,
+                    notifFocusEnabled = false,
+                    notifDeadlineEnabled = false,
+                    notifResetEnabled = false,
+                    notifStreakEnabled = false
+                )
+            )
             ensureInitialized()
         }
     }

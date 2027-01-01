@@ -244,8 +244,16 @@ object SystemAlarmScheduler {
     }
 
     fun scheduleSnoozeAlarm(
-        context: Context, alarmId: Long, label: String, soundType: String,
-        vibrate: Boolean, volume: Float, snoozeMins: Int, kind: String
+        context: Context,
+        alarmId: Long,
+        label: String,
+        soundType: String,
+        vibrate: Boolean,
+        volume: Float,
+        snoozeMins: Int,
+        kind: String,
+        customSoundUri: String = "",
+        soundId: String = ""
     ) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val triggerAtMs = System.currentTimeMillis() + snoozeMins.coerceIn(1, 60) * 60_000L
@@ -259,6 +267,8 @@ object SystemAlarmScheduler {
                 putExtra(SleepActionReceiver.EXTRA_VOLUME, volume)
                 putExtra(SleepActionReceiver.EXTRA_VIBRATE, vibrate)
                 putExtra(SleepActionReceiver.EXTRA_SNOOZE_MINS, snoozeMins)
+                putExtra(SleepActionReceiver.EXTRA_CUSTOM_SOUND_URI, customSoundUri)
+                putExtra(SleepActionReceiver.EXTRA_SOUND_ID, soundId)
             }
         } else {
             Intent(context, AlarmActionReceiver::class.java).apply {
@@ -267,12 +277,54 @@ object SystemAlarmScheduler {
                 putExtra(AlarmActionReceiver.EXTRA_ALARM_LABEL, label)
                 putExtra(AlarmActionReceiver.EXTRA_SOUND_TYPE, soundType)
                 putExtra(AlarmActionReceiver.EXTRA_VIBRATE, vibrate)
+                putExtra(AlarmActionReceiver.EXTRA_CUSTOM_SOUND_URI, customSoundUri)
+                putExtra(AlarmActionReceiver.EXTRA_SOUND_ID, soundId)
             }
         }
         val pi = PendingIntent.getBroadcast(
             context, reqCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         scheduleAlarmClockOrFallback(context, am, reqCode, triggerAtMs, pi)
+    }
+
+    fun cancelSnoozeAlarm(context: Context, alarmId: Long, kind: String = AlarmForegroundService.KIND_CUSTOM) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val reqCode = BASE_SNOOZE + (alarmId.toInt().coerceAtLeast(0) % 500)
+        val intent = if (kind == AlarmForegroundService.KIND_SLEEP_WAKE) {
+            Intent(context, SleepActionReceiver::class.java).apply {
+                action = SleepActionReceiver.ACTION_WAKE_FIRE
+            }
+        } else {
+            Intent(context, AlarmActionReceiver::class.java).apply {
+                action = AlarmActionReceiver.ACTION_FIRE
+            }
+        }
+        val pi = PendingIntent.getBroadcast(
+            context, reqCode, intent, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        ) ?: return
+        am.cancel(pi)
+        pi.cancel()
+    }
+
+    fun cancelAllAlarmsAndReminders(
+        context: Context,
+        customAlarms: List<AlarmEntity>,
+        sleepSchedules: List<SleepScheduleEntity>
+    ) {
+        listOf(REQ_DAILY, REQ_FOCUS, REQ_DEADLINE, REQ_RESET, REQ_STREAK).forEach { reqCode ->
+            cancelSystemNotification(context, reqCode)
+        }
+        customAlarms.forEach { alarm ->
+            cancelCustomAlarm(context, alarm.id)
+            cancelSnoozeAlarm(context, alarm.id, AlarmForegroundService.KIND_CUSTOM)
+        }
+        sleepSchedules.forEach { schedule ->
+            cancelSleepSchedule(context, schedule.id)
+            cancelSnoozeAlarm(context, schedule.id, AlarmForegroundService.KIND_SLEEP_WAKE)
+        }
+        // Also clear any fallback snooze booked with id 0.
+        cancelSnoozeAlarm(context, 0L, AlarmForegroundService.KIND_CUSTOM)
+        cancelSnoozeAlarm(context, 0L, AlarmForegroundService.KIND_SLEEP_WAKE)
     }
 
     fun cancelSleepSchedule(context: Context, scheduleId: Long) {

@@ -106,6 +106,11 @@ class AccountProfileSeparationStore(context: Context) {
         return ProfileIdentitySnapshot.fromJson(prefs.getString("$KEY_ACCOUNT_PREFIX$uid", null))
     }
 
+    fun clearAccountIdentity(uid: String) {
+        if (uid.isBlank()) return
+        prefs.edit().remove("$KEY_ACCOUNT_PREFIX$uid").apply()
+    }
+
     /**
      * Switches active Room identity into Guest/Local Mode.
      * Snapshots the outgoing signed-in account's identity under [outgoingOwnerUid] (without

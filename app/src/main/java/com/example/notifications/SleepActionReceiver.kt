@@ -41,6 +41,8 @@ class SleepActionReceiver : BroadcastReceiver() {
         val vibrate = intent.getBooleanExtra(EXTRA_VIBRATE, true)
         val snoozeMins = intent.getIntExtra(EXTRA_SNOOZE_MINS, 10)
         val isAdvance = intent.getBooleanExtra(EXTRA_IS_ADVANCE, false)
+        val customSoundUri = intent.getStringExtra(EXTRA_CUSTOM_SOUND_URI).orEmpty()
+        val soundId = intent.getStringExtra(EXTRA_SOUND_ID).orEmpty()
         val notifId = if (isAdvance) 7500 + scheduleId.toInt() else 7000 + scheduleId.toInt()
 
         when (intent.action) {
@@ -146,7 +148,9 @@ class SleepActionReceiver : BroadcastReceiver() {
                             vibrate = finalVibrate,
                             volume = finalVol,
                             snoozeMins = finalSnooze,
-                            kind = AlarmForegroundService.KIND_SLEEP_WAKE
+                            kind = AlarmForegroundService.KIND_SLEEP_WAKE,
+                            customSoundUri = customSoundUri,
+                            soundId = soundId
                         )
                     } finally {
                         pending.finish()
@@ -277,5 +281,7 @@ class SleepActionReceiver : BroadcastReceiver() {
         const val EXTRA_SNOOZE_MINS = "extra_sleep_snooze_mins"
         const val EXTRA_IS_ADVANCE = "extra_sleep_is_advance"
         const val EXTRA_OPEN_SLEEP_MODE = "extra_open_sleep_mode"
+        const val EXTRA_CUSTOM_SOUND_URI = "extra_sleep_custom_sound_uri"
+        const val EXTRA_SOUND_ID = "extra_sleep_sound_id"
     }
 }
