@@ -6,8 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.example.MainActivity
+import com.example.data.local.SoloSystemDatabase
 import com.example.data.model.AlarmEntity
 import com.example.data.model.DayScheduleHelper
+import com.example.data.model.NotificationLogEntity
 import com.example.data.model.SleepScheduleEntity
 import com.example.data.model.UserProfileEntity
 import java.util.Calendar
@@ -25,6 +27,12 @@ object SystemAlarmScheduler {
     const val BASE_BEDTIME_ADVANCE = 7500
     const val BASE_SLEEP_WAKE = 8000
     const val BASE_SNOOZE = 9000
+
+    const val EXTRA_IS_SNOOZE = "extra_is_snooze"
+    const val EXTRA_SNOOZE_OWNER_SCOPE = "extra_snooze_owner_scope"
+
+    private const val BASE_MISSED_CUSTOM_NOTIF = 14000
+    private const val BASE_MISSED_SLEEP_NOTIF = 18000
 
     fun canScheduleExactAlarms(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -253,41 +261,92 @@ object SystemAlarmScheduler {
         snoozeMins: Int,
         kind: String,
         customSoundUri: String = "",
-        soundId: String = ""
+        soundId: String = "",
+        triggerAtMs: Long = System.currentTimeMillis() + snoozeMins.coerceIn(1, 60) * 60_000L,
+        ownerScope: String = PendingSnoozeStore.resolveActiveScope(context)
     ) {
+        val safeSnoozeMins = snoozeMins.coerceIn(1, 60)
+        val entry = PendingSnooze(
+            ownerScope = ownerScope,
+            alarmId = alarmId,
+            kind = kind,
+            triggerAtMs = triggerAtMs,
+            label = label,
+            soundType = soundType,
+            vibrate = vibrate,
+            volume = volume,
+            snoozeMins = safeSnoozeMins,
+            customSoundUri = customSoundUri,
+            soundId = soundId
+        )
+        PendingSnoozeStore.save(context, entry)
+        scheduleSnoozePendingIntent(context, entry)
+    }
+
+    fun rescheduleSnoozeAlarm(context: Context, entry: PendingSnooze) {
+        scheduleSnoozePendingIntent(context, entry)
+    }
+
+    private fun scheduleSnoozePendingIntent(context: Context, entry: PendingSnooze) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val triggerAtMs = System.currentTimeMillis() + snoozeMins.coerceIn(1, 60) * 60_000L
-        val reqCode = BASE_SNOOZE + (alarmId.toInt().coerceAtLeast(0) % 500)
-        val intent = if (kind == AlarmForegroundService.KIND_SLEEP_WAKE) {
+        val reqCode = BASE_SNOOZE + (entry.alarmId.toInt().coerceAtLeast(0) % 500)
+        val intent = if (entry.kind == AlarmForegroundService.KIND_SLEEP_WAKE) {
             Intent(context, SleepActionReceiver::class.java).apply {
                 action = SleepActionReceiver.ACTION_WAKE_FIRE
-                putExtra(SleepActionReceiver.EXTRA_SCHEDULE_ID, alarmId)
-                putExtra(SleepActionReceiver.EXTRA_LABEL, label)
-                putExtra(SleepActionReceiver.EXTRA_WAKE_SOUND, soundType)
-                putExtra(SleepActionReceiver.EXTRA_VOLUME, volume)
-                putExtra(SleepActionReceiver.EXTRA_VIBRATE, vibrate)
-                putExtra(SleepActionReceiver.EXTRA_SNOOZE_MINS, snoozeMins)
-                putExtra(SleepActionReceiver.EXTRA_CUSTOM_SOUND_URI, customSoundUri)
-                putExtra(SleepActionReceiver.EXTRA_SOUND_ID, soundId)
+                putExtra(SleepActionReceiver.EXTRA_SCHEDULE_ID, entry.alarmId)
+                putExtra(SleepActionReceiver.EXTRA_LABEL, entry.label)
+                putExtra(SleepActionReceiver.EXTRA_WAKE_SOUND, entry.soundType)
+                putExtra(SleepActionReceiver.EXTRA_VOLUME, entry.volume)
+                putExtra(SleepActionReceiver.EXTRA_VIBRATE, entry.vibrate)
+                putExtra(SleepActionReceiver.EXTRA_SNOOZE_MINS, entry.snoozeMins)
+                putExtra(SleepActionReceiver.EXTRA_CUSTOM_SOUND_URI, entry.customSoundUri)
+                putExtra(SleepActionReceiver.EXTRA_SOUND_ID, entry.soundId)
+                putExtra(EXTRA_IS_SNOOZE, true)
+                putExtra(EXTRA_SNOOZE_OWNER_SCOPE, entry.ownerScope)
             }
         } else {
             Intent(context, AlarmActionReceiver::class.java).apply {
                 action = AlarmActionReceiver.ACTION_FIRE
-                putExtra(AlarmActionReceiver.EXTRA_ALARM_ID, alarmId)
-                putExtra(AlarmActionReceiver.EXTRA_ALARM_LABEL, label)
-                putExtra(AlarmActionReceiver.EXTRA_SOUND_TYPE, soundType)
-                putExtra(AlarmActionReceiver.EXTRA_VIBRATE, vibrate)
-                putExtra(AlarmActionReceiver.EXTRA_CUSTOM_SOUND_URI, customSoundUri)
-                putExtra(AlarmActionReceiver.EXTRA_SOUND_ID, soundId)
+                putExtra(AlarmActionReceiver.EXTRA_ALARM_ID, entry.alarmId)
+                putExtra(AlarmActionReceiver.EXTRA_ALARM_LABEL, entry.label)
+                putExtra(AlarmActionReceiver.EXTRA_SOUND_TYPE, entry.soundType)
+                putExtra(AlarmActionReceiver.EXTRA_VIBRATE, entry.vibrate)
+                putExtra(AlarmActionReceiver.EXTRA_CUSTOM_SOUND_URI, entry.customSoundUri)
+                putExtra(AlarmActionReceiver.EXTRA_SOUND_ID, entry.soundId)
+                putExtra(EXTRA_IS_SNOOZE, true)
+                putExtra(EXTRA_SNOOZE_OWNER_SCOPE, entry.ownerScope)
             }
         }
         val pi = PendingIntent.getBroadcast(
             context, reqCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        scheduleAlarmClockOrFallback(context, am, reqCode, triggerAtMs, pi)
+        scheduleAlarmClockOrFallback(context, am, reqCode, entry.triggerAtMs, pi)
     }
 
-    fun cancelSnoozeAlarm(context: Context, alarmId: Long, kind: String = AlarmForegroundService.KIND_CUSTOM) {
+    fun cancelSnoozeAlarm(
+        context: Context,
+        alarmId: Long,
+        kind: String = AlarmForegroundService.KIND_CUSTOM,
+        ownerScope: String = PendingSnoozeStore.resolveActiveScope(context)
+    ) {
+        PendingSnoozeStore.remove(context, ownerScope, alarmId, kind)
+        if (ownerScope == PendingSnoozeStore.resolveActiveScope(context)) {
+            cancelSnoozePendingIntent(context, alarmId, kind)
+        }
+    }
+
+    /**
+     * Cancels active AlarmManager snooze PendingIntents for [ownerScope] without deleting its
+     * persisted records, so switching accounts or signing out never lets another account's
+     * snooze ring while preserving it until that account returns.
+     */
+    fun cancelActiveOsSnoozeIntentsForScope(context: Context, ownerScope: String) {
+        PendingSnoozeStore.getAllForScope(context, ownerScope).forEach { entry ->
+            cancelSnoozePendingIntent(context, entry.alarmId, entry.kind)
+        }
+    }
+
+    private fun cancelSnoozePendingIntent(context: Context, alarmId: Long, kind: String) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val reqCode = BASE_SNOOZE + (alarmId.toInt().coerceAtLeast(0) % 500)
         val intent = if (kind == AlarmForegroundService.KIND_SLEEP_WAKE) {
@@ -306,25 +365,104 @@ object SystemAlarmScheduler {
         pi.cancel()
     }
 
+    /**
+     * Restores persisted snoozes belonging strictly to the currently active workspace scope.
+     * - Future snoozes are rescheduled at their exact saved trigger time.
+     * - Passed snoozes are atomically consumed, logged, and surfaced as one high-priority
+     *   missed-alarm notification (ignoring Quiet Hours).
+     * - One-time alarms keep their snooze even though firing set `isEnabled = false`.
+     * - Deleted alarms (or disabled repeating alarms / sleep schedules) have their snooze cleared.
+     */
+    suspend fun restorePendingSnoozes(
+        context: Context,
+        db: SoloSystemDatabase,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val activeScope = PendingSnoozeStore.resolveActiveScope(context)
+        val entries = PendingSnoozeStore.getAllForScope(context, activeScope)
+        for (entry in entries) {
+            try {
+                val stillValid = when (entry.kind) {
+                    AlarmForegroundService.KIND_SLEEP_WAKE -> {
+                        if (entry.alarmId <= 0L) true
+                        else db.sleepScheduleDao().getById(entry.alarmId)?.isEnabled == true
+                    }
+                    else -> {
+                        if (entry.alarmId <= 0L) {
+                            true
+                        } else {
+                            val entity = db.alarmDao().getById(entry.alarmId)
+                            when {
+                                entity == null -> false
+                                DayScheduleHelper.parseDays(entity.repeatDaysCsv).isEmpty() -> true
+                                else -> entity.isEnabled
+                            }
+                        }
+                    }
+                }
+
+                if (!stillValid) {
+                    cancelSnoozeAlarm(context, entry.alarmId, entry.kind, activeScope)
+                    continue
+                }
+
+                if (entry.triggerAtMs > nowMs) {
+                    rescheduleSnoozeAlarm(context, entry)
+                } else {
+                    val consumed = PendingSnoozeStore.consume(context, activeScope, entry.alarmId, entry.kind)
+                        ?: continue
+                    cancelSnoozePendingIntent(context, consumed.alarmId, consumed.kind)
+                    val missedCal = Calendar.getInstance().apply { timeInMillis = consumed.triggerAtMs }
+                    val formattedTime = DayScheduleHelper.formatTime(
+                        missedCal.get(Calendar.HOUR_OF_DAY),
+                        missedCal.get(Calendar.MINUTE)
+                    )
+                    val title = "Missed Alarm: ${consumed.label}"
+                    val body = "Snoozed alarm set for $formattedTime passed while the app or device was inactive."
+                    val notifId = if (consumed.kind == AlarmForegroundService.KIND_SLEEP_WAKE) {
+                        BASE_MISSED_SLEEP_NOTIF + (consumed.alarmId.toInt().coerceAtLeast(0) % 1000)
+                    } else {
+                        BASE_MISSED_CUSTOM_NOTIF + (consumed.alarmId.toInt().coerceAtLeast(0) % 1000)
+                    }
+                    NotificationHelper.sendMissedAlarmNotification(context, notifId, title, body)
+                    db.notificationLogDao().insert(
+                        NotificationLogEntity(
+                            title = title,
+                            message = body,
+                            type = "ALARM"
+                        )
+                    )
+                }
+            } catch (_: Throwable) {
+                // Isolate per-entry failures so other snoozes still restore cleanly.
+            }
+        }
+    }
+
     fun cancelAllAlarmsAndReminders(
         context: Context,
         customAlarms: List<AlarmEntity>,
         sleepSchedules: List<SleepScheduleEntity>
     ) {
+        val activeScope = PendingSnoozeStore.resolveActiveScope(context)
         listOf(REQ_DAILY, REQ_FOCUS, REQ_DEADLINE, REQ_RESET, REQ_STREAK).forEach { reqCode ->
             cancelSystemNotification(context, reqCode)
         }
         customAlarms.forEach { alarm ->
             cancelCustomAlarm(context, alarm.id)
-            cancelSnoozeAlarm(context, alarm.id, AlarmForegroundService.KIND_CUSTOM)
+            cancelSnoozeAlarm(context, alarm.id, AlarmForegroundService.KIND_CUSTOM, activeScope)
         }
         sleepSchedules.forEach { schedule ->
             cancelSleepSchedule(context, schedule.id)
-            cancelSnoozeAlarm(context, schedule.id, AlarmForegroundService.KIND_SLEEP_WAKE)
+            cancelSnoozeAlarm(context, schedule.id, AlarmForegroundService.KIND_SLEEP_WAKE, activeScope)
         }
-        // Also clear any fallback snooze booked with id 0.
-        cancelSnoozeAlarm(context, 0L, AlarmForegroundService.KIND_CUSTOM)
-        cancelSnoozeAlarm(context, 0L, AlarmForegroundService.KIND_SLEEP_WAKE)
+        // Clear any remaining persisted/fallback snoozes for this workspace scope.
+        PendingSnoozeStore.getAllForScope(context, activeScope).forEach { entry ->
+            cancelSnoozePendingIntent(context, entry.alarmId, entry.kind)
+        }
+        PendingSnoozeStore.clearScope(context, activeScope)
+        cancelSnoozeAlarm(context, 0L, AlarmForegroundService.KIND_CUSTOM, activeScope)
+        cancelSnoozeAlarm(context, 0L, AlarmForegroundService.KIND_SLEEP_WAKE, activeScope)
     }
 
     fun cancelSleepSchedule(context: Context, scheduleId: Long) {

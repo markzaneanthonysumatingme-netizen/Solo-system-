@@ -23,6 +23,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Repeat
@@ -286,6 +288,7 @@ private fun SystemAppShell(
     val authUiState by viewModel.authUiState.collectAsStateWithLifecycle()
     val syncUiState by viewModel.syncUiState.collectAsStateWithLifecycle()
     val cloudBackupState by viewModel.cloudBackupState.collectAsStateWithLifecycle()
+    val resumeSyncDialogState by viewModel.resumeSyncDialogState.collectAsStateWithLifecycle()
     val customThemes by viewModel.customThemes.collectAsStateWithLifecycle()
     val habits by viewModel.habits.collectAsStateWithLifecycle()
     val habitLogs by viewModel.habitLogs.collectAsStateWithLifecycle()
@@ -600,15 +603,53 @@ private fun SystemAppShell(
                             )
                         }
                         Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                            AnimatedContent(
-                                targetState = selectedTab,
-                                transitionSpec = {
-                                    if (reducedMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                                    else (fadeIn(tween(170)) + scaleIn(tween(170), initialScale = 0.985f)) togetherWith
-                                        fadeOut(tween(120))
-                                },
-                                label = "main_tab"
-                            ) { tab ->
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                val showPausedStrip = (syncUiState.isPausedAfterLocalReset || syncUiState.phase == com.example.data.sync.SyncPhase.PAUSED_LOCAL_RESET) &&
+                                    selectedTab != AppTab.PROFILE &&
+                                    authUiState.account != null
+                                if (showPausedStrip) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = AppColors.pastelAmber.copy(alpha = if (AppColors.isDark) 0.22f else 0.72f),
+                                        border = BorderStroke(1.dp, AppColors.inkAmber.copy(alpha = 0.4f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                                            .heightIn(min = 48.dp)
+                                            .clickable { viewModel.selectTab(AppTab.PROFILE) }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CloudOff,
+                                                contentDescription = "Cloud sync paused",
+                                                tint = AppColors.inkAmber,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Cloud sync paused · Existing backup preserved. Tap Profile to restore or resume.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = AppColors.textPrimary,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                }
+                                AnimatedContent(
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    targetState = selectedTab,
+                                    transitionSpec = {
+                                        if (reducedMotion) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                        else (fadeIn(tween(170)) + scaleIn(tween(170), initialScale = 0.985f)) togetherWith
+                                            fadeOut(tween(120))
+                                    },
+                                    label = "main_tab"
+                                ) { tab ->
                                 when (tab) {
                                     AppTab.HOME -> HomeScreen(
                                         profile = profile,
@@ -669,6 +710,7 @@ private fun SystemAppShell(
                                         authState = authUiState,
                                         syncState = syncUiState,
                                         cloudBackupState = cloudBackupState,
+                                        resumeSyncDialogState = resumeSyncDialogState,
                                         unreadNotifications = notifications.count { !it.isRead },
                                         onEditProfile = viewModel::updateProfileInfo,
                                         onChangeAvatar = { showAvatarPicker = true },
@@ -682,6 +724,9 @@ private fun SystemAppShell(
                                         onPrepareCloudRestore = viewModel::prepareCloudRestore,
                                         onConfirmCloudRestore = viewModel::confirmCloudRestore,
                                         onCancelCloudRestore = viewModel::cancelCloudRestore,
+                                        onPrepareResumeSync = viewModel::prepareResumeSyncConfirm,
+                                        onConfirmResumeSync = viewModel::confirmResumeSyncReplaceCloudBackup,
+                                        onCancelResumeSync = viewModel::cancelResumeSyncConfirm,
                                         onDeleteCloudBackup = viewModel::deleteCloudBackup,
                                         onClearCloudMessages = viewModel::clearCloudBackupMessages,
                                         onOpenSecondary = viewModel::openSecondary,
@@ -690,6 +735,7 @@ private fun SystemAppShell(
                                         contentPadding = PaddingValues(bottom = bottomPad)
                                     )
                                 }
+                            }
                             }
 
                             if (selectedTab == AppTab.HOME) {

@@ -43,6 +43,8 @@ class SleepActionReceiver : BroadcastReceiver() {
         val isAdvance = intent.getBooleanExtra(EXTRA_IS_ADVANCE, false)
         val customSoundUri = intent.getStringExtra(EXTRA_CUSTOM_SOUND_URI).orEmpty()
         val soundId = intent.getStringExtra(EXTRA_SOUND_ID).orEmpty()
+        val isSnooze = intent.getBooleanExtra(SystemAlarmScheduler.EXTRA_IS_SNOOZE, false)
+        val snoozeOwnerScope = intent.getStringExtra(SystemAlarmScheduler.EXTRA_SNOOZE_OWNER_SCOPE).orEmpty()
         val notifId = if (isAdvance) 7500 + scheduleId.toInt() else 7000 + scheduleId.toInt()
 
         when (intent.action) {
@@ -114,22 +116,41 @@ class SleepActionReceiver : BroadcastReceiver() {
                 val pending = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
+                        val activeScope = PendingSnoozeStore.resolveActiveScope(context)
+                        val consumedSnooze = if (isSnooze) {
+                            if (snoozeOwnerScope.isNotBlank() && snoozeOwnerScope != activeScope) {
+                                return@launch
+                            }
+                            val consumed = PendingSnoozeStore.consume(
+                                context,
+                                activeScope,
+                                scheduleId,
+                                AlarmForegroundService.KIND_SLEEP_WAKE
+                            )
+                            if (snoozeOwnerScope.isNotBlank() && consumed == null) {
+                                return@launch
+                            }
+                            consumed
+                        } else null
+
                         val db = SoloSystemDatabase.getInstance(context)
                         val entity = if (scheduleId > 0L) db.sleepScheduleDao().getById(scheduleId) else null
-                        val finalLabel = entity?.let { "Wake Up · ${it.label}" } ?: label
-                        val finalSound = entity?.wakeSoundType ?: wakeSound
-                        val finalVol = entity?.wakeVolume ?: volume
-                        val finalVibrate = entity?.vibrate ?: vibrate
-                        val finalSnooze = entity?.snoozeDurationMinutes ?: snoozeMins
+                        val finalLabel = entity?.let { "Wake Up · ${it.label}" } ?: consumedSnooze?.label ?: label
+                        val finalSound = entity?.wakeSoundType ?: consumedSnooze?.soundType ?: wakeSound
+                        val finalVol = entity?.wakeVolume ?: consumedSnooze?.volume ?: volume
+                        val finalVibrate = entity?.vibrate ?: consumedSnooze?.vibrate ?: vibrate
+                        val finalSnooze = consumedSnooze?.snoozeMins ?: entity?.snoozeDurationMinutes ?: snoozeMins
+                        val resolvedCustomUri = consumedSnooze?.customSoundUri?.ifBlank { null } ?: customSoundUri
+                        val resolvedSoundId = consumedSnooze?.soundId?.ifBlank { null } ?: soundId
 
-                        if (entity != null && entity.isEnabled) {
-                            // Reschedule tomorrow's recurring wake-up alarm
+                        if (!isSnooze && entity != null && entity.isEnabled) {
+                            // Reschedule tomorrow's recurring wake-up alarm on normal fire only.
                             SystemAlarmScheduler.scheduleSleepSchedule(context, entity)
                         }
 
                         db.notificationLogDao().insert(
                             NotificationLogEntity(
-                                title = finalLabel,
+                                title = if (isSnooze) "$finalLabel (Snoozed)" else finalLabel,
                                 message = "Wake-up alarm triggered at ${
                                     DayScheduleHelper.formatTime(
                                         java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),
@@ -149,11 +170,11 @@ class SleepActionReceiver : BroadcastReceiver() {
                             volume = finalVol,
                             snoozeMins = finalSnooze,
                             kind = AlarmForegroundService.KIND_SLEEP_WAKE,
-                            customSoundUri = customSoundUri,
-                            soundId = soundId
+                            customSoundUri = resolvedCustomUri,
+                            soundId = resolvedSoundId
                         )
                     } finally {
-                        pending.finish()
+                        pending?.finish()
                     }
                 }
             }

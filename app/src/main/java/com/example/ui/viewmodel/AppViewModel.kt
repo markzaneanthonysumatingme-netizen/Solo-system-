@@ -22,6 +22,7 @@ import com.example.data.backup.CloudBackupRepository
 import com.example.data.backup.CloudBackupResult
 import com.example.data.local.SoloSystemDatabase
 import com.example.data.sync.AccountSyncManager
+import com.example.data.sync.ResumeSyncResult
 import com.example.data.sync.SyncUiState
 import com.google.firebase.auth.FirebaseAuth
 import org.json.JSONObject
@@ -67,6 +68,7 @@ import com.example.data.repository.TimeFormatMode
 import com.example.data.repository.ListOrderStore
 import com.example.data.repository.TrainingStore
 import com.example.notifications.NotificationHelper
+import com.example.notifications.AlarmForegroundService
 import com.example.notifications.SystemAlarmScheduler
 import com.example.ui.theme.AccentPreset
 import com.example.ui.theme.AppearanceMode
@@ -169,6 +171,19 @@ data class CloudBackupUiState(
     val isBusy: Boolean
         get() = isFetchingStatus || isUploading || isFetchingRestore || isRestoring || isDeleting
 }
+
+data class ResumeSyncDialogUiState(
+    val ownerUid: String = "",
+    val isVisible: Boolean = false,
+    val isCheckingRemote: Boolean = false,
+    val isUploading: Boolean = false,
+    val cloudBackupExists: Boolean = false,
+    val cloudUpdatedAtMs: Long = 0L,
+    val cloudRevision: Long = 0L,
+    val localKnownRevision: Long = 0L,
+    val hasNewerRemoteConflict: Boolean = false,
+    val errorMessage: String? = null
+)
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -323,6 +338,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _cloudBackupState = MutableStateFlow(CloudBackupUiState())
     val cloudBackupState: StateFlow<CloudBackupUiState> = _cloudBackupState.asStateFlow()
 
+    private val _resumeSyncDialogState = MutableStateFlow(ResumeSyncDialogUiState())
+    val resumeSyncDialogState: StateFlow<ResumeSyncDialogUiState> = _resumeSyncDialogState.asStateFlow()
+
     private val syncManager = AccountSyncManager(
         context = getApplication(),
         db = repository.db,
@@ -376,6 +394,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 lastObservedAuthUid = null
                 authCoordinator.recordSignedOutOrGuest(guestSession = _isGuestSession.value)
                 _cloudBackupState.value = CloudBackupUiState()
+                _resumeSyncDialogState.value = ResumeSyncDialogUiState()
                 _authUiState.update { current ->
                     current.copy(account = null)
                 }
@@ -589,6 +608,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         incomingAccount: GoogleAccountInfo?
     ): Boolean {
         var didSwitch = false
+        var previousScope: String? = null
         var switchError: String? = null
         syncManager.runWithSyncPaused {
             val result = workspaceStore.switchWorkspace(
@@ -604,6 +624,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 return@runWithSyncPaused
             }
             didSwitch = result.switched
+            previousScope = result.previousScope
 
             if (result.switched) {
                 val loadedProfile = repository.getProfileOnce() ?: repository.ensureInitialized()
@@ -652,11 +673,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         if (didSwitch) {
+            previousScope?.let { outgoingScope ->
+                SystemAlarmScheduler.cancelActiveOsSnoozeIntentsForScope(getApplication(), outgoingScope)
+            }
             val updatedProf = repository.getProfileOnce()
             if (updatedProf != null) {
                 SoundManager.applySettings(updatedProf)
                 SystemAlarmScheduler.scheduleAll(getApplication(), updatedProf)
             }
+            SystemAlarmScheduler.restorePendingSnoozes(getApplication(), repository.db)
             SoundManager.applySoundPreferences(soundStore.preferences.value)
             refreshWidget()
         }
@@ -681,6 +706,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     if (uidChanged || lastObservedAuthUid != published.uid) {
                         lastObservedAuthUid = published.uid
                         _cloudBackupState.value = CloudBackupUiState()
+                        _resumeSyncDialogState.value = ResumeSyncDialogUiState()
                     }
                     _isGuestSession.value = false
                     _authUiState.update { current ->
@@ -752,6 +778,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         GoogleAuthManager.signOut(getApplication())
                         lastObservedAuthUid = null
                         _cloudBackupState.value = CloudBackupUiState()
+                        _resumeSyncDialogState.value = ResumeSyncDialogUiState()
                         _authScreenStep.value = AuthScreenStep.CHOICE
                         _emailAuthState.value = EmailAuthUiState()
                     } else {
@@ -870,6 +897,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     _authScreenStep.value = AuthScreenStep.CHOICE
                     _emailAuthState.value = EmailAuthUiState()
                     _cloudBackupState.value = CloudBackupUiState()
+                    _resumeSyncDialogState.value = ResumeSyncDialogUiState()
                     _authUiState.update {
                         it.copy(
                             account = null,
@@ -1574,7 +1602,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteHabit(habit: HabitEntity) {
         viewModelScope.launch {
-            repository.getAlarmBySource("HABIT", habit.id)?.let { SystemAlarmScheduler.cancelCustomAlarm(getApplication(), it.id) }
+            repository.getAlarmBySource("HABIT", habit.id)?.let {
+                SystemAlarmScheduler.cancelCustomAlarm(getApplication(), it.id)
+                SystemAlarmScheduler.cancelSnoozeAlarm(getApplication(), it.id, AlarmForegroundService.KIND_CUSTOM)
+            }
             repository.deleteHabit(habit)
             SoundManager.playInteraction(SoundInteractionType.DELETE)
             refreshWidget()
@@ -1611,7 +1642,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             repository.toggleTaskComplete(task)
             if (!task.isCompleted) {
                 SoundManager.playInteraction(SoundInteractionType.COMPLETE_TASK)
-                repository.getAlarmBySource("TASK", task.id)?.let { SystemAlarmScheduler.cancelCustomAlarm(getApplication(), it.id) }
+                repository.getAlarmBySource("TASK", task.id)?.let {
+                    SystemAlarmScheduler.cancelCustomAlarm(getApplication(), it.id)
+                    SystemAlarmScheduler.cancelSnoozeAlarm(getApplication(), it.id, AlarmForegroundService.KIND_CUSTOM)
+                }
             } else SoundManager.playInteraction(SoundInteractionType.CHECKBOX)
             refreshWidget()
         }
@@ -1628,7 +1662,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteTask(task: TaskEntity) {
         viewModelScope.launch {
-            repository.getAlarmBySource("TASK", task.id)?.let { SystemAlarmScheduler.cancelCustomAlarm(getApplication(), it.id) }
+            repository.getAlarmBySource("TASK", task.id)?.let {
+                SystemAlarmScheduler.cancelCustomAlarm(getApplication(), it.id)
+                SystemAlarmScheduler.cancelSnoozeAlarm(getApplication(), it.id, AlarmForegroundService.KIND_CUSTOM)
+            }
             repository.deleteTask(task)
             SoundManager.playInteraction(SoundInteractionType.DELETE)
             refreshWidget()
@@ -1677,7 +1714,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deletePlannerEvent(event: PlannerEventEntity) {
         viewModelScope.launch {
-            repository.getAlarmBySource("EVENT", event.id)?.let { SystemAlarmScheduler.cancelCustomAlarm(getApplication(), it.id) }
+            repository.getAlarmBySource("EVENT", event.id)?.let {
+                SystemAlarmScheduler.cancelCustomAlarm(getApplication(), it.id)
+                SystemAlarmScheduler.cancelSnoozeAlarm(getApplication(), it.id, AlarmForegroundService.KIND_CUSTOM)
+            }
             repository.deletePlannerEvent(event)
             SoundManager.playInteraction(SoundInteractionType.DELETE)
             showToast("Event deleted")
@@ -1766,7 +1806,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteTrainingRoutine(routine: TrainingRoutineEntity) {
         viewModelScope.launch {
-            repository.getAlarmBySource("TRAINING", routine.id)?.let { SystemAlarmScheduler.cancelCustomAlarm(getApplication(), it.id) }
+            repository.getAlarmBySource("TRAINING", routine.id)?.let {
+                SystemAlarmScheduler.cancelCustomAlarm(getApplication(), it.id)
+                SystemAlarmScheduler.cancelSnoozeAlarm(getApplication(), it.id, AlarmForegroundService.KIND_CUSTOM)
+            }
             repository.deleteTrainingRoutine(routine)
             SoundManager.playInteraction(SoundInteractionType.DELETE)
             showToast("Routine deleted")
@@ -1838,6 +1881,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.getAlarmBySource("TRAINING", schedule.routineId)?.let {
                 SystemAlarmScheduler.cancelCustomAlarm(getApplication(), it.id)
+                SystemAlarmScheduler.cancelSnoozeAlarm(getApplication(), it.id, AlarmForegroundService.KIND_CUSTOM)
             }
             SoundManager.playInteraction(SoundInteractionType.DELETE)
             showToast("Schedule deleted")
@@ -1893,6 +1937,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (meta != null) {
                 clockStore.saveAlarmMeta(id, meta)
             }
+            SystemAlarmScheduler.cancelSnoozeAlarm(getApplication(), id, AlarmForegroundService.KIND_CUSTOM)
             if (saved.isEnabled) SystemAlarmScheduler.scheduleCustomAlarm(getApplication(), saved)
             else SystemAlarmScheduler.cancelCustomAlarm(getApplication(), id)
             SoundManager.playInteraction(SoundInteractionType.SAVE)
@@ -1910,6 +1955,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 showToast("Alarm enabled for ${DateTimeUtils.formatTime(next.hour, next.minute)}")
             } else {
                 SystemAlarmScheduler.cancelCustomAlarm(getApplication(), next.id)
+                SystemAlarmScheduler.cancelSnoozeAlarm(getApplication(), next.id, AlarmForegroundService.KIND_CUSTOM)
                 showToast("Alarm paused")
             }
         }
@@ -1918,6 +1964,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteAlarm(alarm: AlarmEntity) {
         viewModelScope.launch {
             SystemAlarmScheduler.cancelCustomAlarm(getApplication(), alarm.id)
+            SystemAlarmScheduler.cancelSnoozeAlarm(getApplication(), alarm.id, AlarmForegroundService.KIND_CUSTOM)
             clockStore.removeAlarmMeta(alarm.id)
             repository.deleteAlarm(alarm)
             SoundManager.playInteraction(SoundInteractionType.DELETE)
@@ -1951,6 +1998,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (!enabled) {
             existing?.let {
                 SystemAlarmScheduler.cancelCustomAlarm(getApplication(), it.id)
+                SystemAlarmScheduler.cancelSnoozeAlarm(getApplication(), it.id, AlarmForegroundService.KIND_CUSTOM)
                 repository.deleteAlarm(it)
             }
             return
@@ -1961,6 +2009,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             oneTimeEpochMs = oneTimeEpochMs
         )
         val alarmId = repository.saveAlarm(toSave)
+        SystemAlarmScheduler.cancelSnoozeAlarm(getApplication(), alarmId, AlarmForegroundService.KIND_CUSTOM)
         SystemAlarmScheduler.scheduleCustomAlarm(getApplication(), toSave.copy(id = alarmId))
     }
 
@@ -1969,6 +2018,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun saveSleepSchedule(schedule: SleepScheduleEntity) {
         viewModelScope.launch {
             val id = repository.saveSleepSchedule(schedule)
+            SystemAlarmScheduler.cancelSnoozeAlarm(getApplication(), id, AlarmForegroundService.KIND_SLEEP_WAKE)
             SystemAlarmScheduler.scheduleSleepSchedule(getApplication(), schedule.copy(id = id))
             SoundManager.playInteraction(SoundInteractionType.SAVE)
             showToast("Sleep schedule saved")
@@ -1980,14 +2030,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val next = schedule.copy(isEnabled = enabled)
             repository.saveSleepSchedule(next)
             SoundManager.playInteraction(SoundInteractionType.TOGGLE)
-            if (enabled) SystemAlarmScheduler.scheduleSleepSchedule(getApplication(), next)
-            else SystemAlarmScheduler.cancelSleepSchedule(getApplication(), next.id)
+            if (enabled) {
+                SystemAlarmScheduler.scheduleSleepSchedule(getApplication(), next)
+            } else {
+                SystemAlarmScheduler.cancelSleepSchedule(getApplication(), next.id)
+                SystemAlarmScheduler.cancelSnoozeAlarm(getApplication(), next.id, AlarmForegroundService.KIND_SLEEP_WAKE)
+            }
         }
     }
 
     fun deleteSleepSchedule(schedule: SleepScheduleEntity) {
         viewModelScope.launch {
             SystemAlarmScheduler.cancelSleepSchedule(getApplication(), schedule.id)
+            SystemAlarmScheduler.cancelSnoozeAlarm(getApplication(), schedule.id, AlarmForegroundService.KIND_SLEEP_WAKE)
             repository.deleteSleepSchedule(schedule)
             SoundManager.playInteraction(SoundInteractionType.DELETE)
             showToast("Schedule deleted")
@@ -2409,6 +2464,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
+        if (syncManager.isPausedForCurrentAccount()) {
+            _cloudBackupState.update {
+                it.copy(
+                    errorMessage = "Cloud sync is paused after local reset. Use 'Restore from Cloud' or 'Resume Sync (Replace Cloud Backup)' above to choose how to proceed."
+                )
+            }
+            return
+        }
         if (_cloudBackupState.value.isBusy) return
 
         viewModelScope.launch {
@@ -2700,6 +2763,113 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _cloudBackupState.update { it.copy(successMessage = null, errorMessage = null) }
     }
 
+    fun prepareResumeSyncConfirm() {
+        val uid = _authUiState.value.account?.uid
+        if (uid.isNullOrBlank()) return
+        val knownLocalRev = syncUiState.value.lastRevision
+        _resumeSyncDialogState.value = ResumeSyncDialogUiState(
+            ownerUid = uid,
+            isVisible = true,
+            isCheckingRemote = true,
+            localKnownRevision = knownLocalRev
+        )
+        viewModelScope.launch {
+            val result = syncManager.inspectRemoteRevision(uid)
+            if (_authUiState.value.account?.uid != uid) {
+                _resumeSyncDialogState.value = ResumeSyncDialogUiState()
+                return@launch
+            }
+            result.fold(
+                onSuccess = { info ->
+                    val conflict = info.exists && info.revision > knownLocalRev
+                    _resumeSyncDialogState.value = ResumeSyncDialogUiState(
+                        ownerUid = uid,
+                        isVisible = true,
+                        isCheckingRemote = false,
+                        cloudBackupExists = info.exists,
+                        cloudUpdatedAtMs = info.updatedAtMs,
+                        cloudRevision = info.revision,
+                        localKnownRevision = knownLocalRev,
+                        hasNewerRemoteConflict = conflict,
+                        errorMessage = if (conflict) {
+                            "A newer cloud backup (revision ${info.revision}) exists compared to this device's last synced revision ($knownLocalRev). To prevent data loss, restore from cloud instead of overwriting."
+                        } else {
+                            null
+                        }
+                    )
+                },
+                onFailure = { err ->
+                    _resumeSyncDialogState.value = ResumeSyncDialogUiState(
+                        ownerUid = uid,
+                        isVisible = true,
+                        isCheckingRemote = false,
+                        localKnownRevision = knownLocalRev,
+                        errorMessage = err.message ?: "Could not verify cloud backup revision. Sync remains paused."
+                    )
+                }
+            )
+        }
+    }
+
+    fun confirmResumeSyncReplaceCloudBackup() {
+        val dialog = _resumeSyncDialogState.value
+        val uid = _authUiState.value.account?.uid
+        if (uid.isNullOrBlank() || dialog.ownerUid != uid || !dialog.isVisible || dialog.isCheckingRemote || dialog.isUploading) {
+            return
+        }
+        if (dialog.hasNewerRemoteConflict) {
+            return
+        }
+        viewModelScope.launch {
+            _resumeSyncDialogState.update { it.copy(isUploading = true, errorMessage = null) }
+            val result = syncManager.resumeSyncReplacingCloudBackup(
+                uid = uid,
+                expectedKnownRevision = dialog.localKnownRevision
+            )
+            if (_authUiState.value.account?.uid != uid) {
+                _resumeSyncDialogState.value = ResumeSyncDialogUiState()
+                return@launch
+            }
+            when (result) {
+                is ResumeSyncResult.Success -> {
+                    _resumeSyncDialogState.value = ResumeSyncDialogUiState()
+                    SoundManager.playInteraction(SoundInteractionType.SUCCESS)
+                    showToast("Cloud backup replaced and sync resumed")
+                    refreshCloudBackupStatus(force = true)
+                }
+                is ResumeSyncResult.Conflict -> {
+                    _resumeSyncDialogState.update {
+                        it.copy(
+                            isUploading = false,
+                            cloudBackupExists = true,
+                            cloudRevision = result.remoteRevision,
+                            cloudUpdatedAtMs = result.remoteUpdatedAtMs,
+                            hasNewerRemoteConflict = true,
+                            errorMessage = result.message
+                        )
+                    }
+                    SoundManager.playInteraction(SoundInteractionType.ERROR)
+                    showToast("Newer cloud backup detected · Sync stays paused")
+                }
+                is ResumeSyncResult.Failure -> {
+                    _resumeSyncDialogState.update {
+                        it.copy(
+                            isUploading = false,
+                            errorMessage = result.message
+                        )
+                    }
+                    SoundManager.playInteraction(SoundInteractionType.ERROR)
+                    showToast(result.message)
+                }
+            }
+        }
+    }
+
+    fun cancelResumeSyncConfirm() {
+        if (_resumeSyncDialogState.value.isUploading) return
+        _resumeSyncDialogState.value = ResumeSyncDialogUiState()
+    }
+
     private fun currentAvailableImportedSoundIds(): Set<String> {
         return soundStore.preferences.value.importedSounds
             .filter { File(it.filePath).exists() }
@@ -2710,6 +2880,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun resetAllData() {
         viewModelScope.launch {
             val app = getApplication<Application>()
+            var pausedSignedInAccount = false
             authTransitionMutex.withLock {
                 syncManager.runWithSyncPaused {
                     val existingAlarms = repository.db.alarmDao().getAllOnce()
@@ -2728,7 +2899,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     resetPortableWorkspaceSettings()
 
                     val activeUid = _authUiState.value.account?.uid?.takeIf { it.isNotBlank() }
-                    if (activeUid == null || profileSeparationStore.isGuestModeActive()) {
+                    val isGuest = activeUid == null || profileSeparationStore.isGuestModeActive()
+                    if (isGuest) {
                         profileSeparationStore.saveGuestIdentity(ProfileIdentitySnapshot())
                     } else {
                         profileSeparationStore.clearAccountIdentity(activeUid)
@@ -2742,15 +2914,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         exportPortableSettings = ::exportPortableWorkspaceSettings
                     )
 
+                    if (!isGuest && activeUid != null) {
+                        syncManager.pauseAfterLocalReset(activeUid)
+                        pausedSignedInAccount = true
+                    }
+
                     repository.getProfileOnce()?.let { defaultProf ->
                         SoundManager.applySettings(defaultProf)
                     }
                     SoundManager.applySoundPreferences(soundStore.preferences.value)
                 }
             }
+            _resumeSyncDialogState.value = ResumeSyncDialogUiState()
             refreshWidget()
             SoundManager.playInteraction(SoundInteractionType.DELETE)
-            showToast("All local data reset for this workspace")
+            showToast(
+                if (pausedSignedInAccount) {
+                    "Local data reset. Cloud sync paused — existing cloud backup preserved."
+                } else {
+                    "All local data reset for this workspace"
+                }
+            )
         }
     }
 

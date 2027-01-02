@@ -419,7 +419,7 @@ fun GeneralSettingsScreen(
                 MinimalCard {
                     Text("Reset Data", style = MaterialTheme.typography.titleMedium, color = AppColors.danger)
                     Spacer(Modifier.height(4.dp))
-                    Text("Deletes local records, profile details, local passcode, alarms/reminders, custom list ordering, and preferences for the current workspace only. Other accounts and cloud backups are kept.", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
+                    Text("Deletes local records, profile details, local passcode, alarms/reminders, custom list ordering, and preferences for the current workspace only. Other accounts and cloud backups are kept. For signed-in accounts, cloud sync pauses automatically until you choose to restore from cloud or replace the cloud backup.", style = MaterialTheme.typography.bodySmall, color = AppColors.textSecondary)
                     Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = { showResetConfirm = true },
@@ -438,7 +438,7 @@ fun GeneralSettingsScreen(
     if (showResetConfirm) {
         ConfirmDeleteDialog(
             title = "Reset All Local Data?",
-            message = "This permanently clears local records, profile details, local passcode, scheduled alarms/reminders, custom list order, and app preferences for this workspace only. Other accounts on this device and cloud backups are not deleted. Export a JSON backup first if you want a copy.",
+            message = "This permanently clears local records, profile details, local passcode, scheduled alarms/reminders, custom list order, and app preferences for this workspace only. Other accounts on this device and cloud backups are not deleted. For signed-in accounts, cloud sync will pause automatically so your existing cloud backup stays preserved until you choose Restore from Cloud or Resume Sync (Replace Cloud Backup).",
             confirmLabel = "Reset",
             onConfirm = { onResetAllData(); showResetConfirm = false },
             onDismiss = { showResetConfirm = false }

@@ -25,10 +25,13 @@ class AlarmActionReceiver : BroadcastReceiver() {
         val repeatCsv = intent.getStringExtra(EXTRA_REPEAT_CSV).orEmpty()
         val intentCustomSoundUri = intent.getStringExtra(EXTRA_CUSTOM_SOUND_URI).orEmpty()
         val intentSoundId = intent.getStringExtra(EXTRA_SOUND_ID).orEmpty()
+        val isSnooze = intent.getBooleanExtra(SystemAlarmScheduler.EXTRA_IS_SNOOZE, false)
+        val snoozeOwnerScope = intent.getStringExtra(SystemAlarmScheduler.EXTRA_SNOOZE_OWNER_SCOPE).orEmpty()
         val notifId = 4000 + alarmId.toInt().coerceAtLeast(0)
 
         when (intent.action) {
             ACTION_DISMISS -> {
+                SystemAlarmScheduler.cancelSnoozeAlarm(context, alarmId, AlarmForegroundService.KIND_CUSTOM)
                 NotificationManagerCompat.from(context).cancel(notifId)
                 AlarmForegroundService.sendAction(context, AlarmForegroundService.ACTION_STOP, alarmId = alarmId)
             }
@@ -58,16 +61,36 @@ class AlarmActionReceiver : BroadcastReceiver() {
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
+                        val activeScope = PendingSnoozeStore.resolveActiveScope(context)
+                        val consumedSnooze = if (isSnooze) {
+                            if (snoozeOwnerScope.isNotBlank() && snoozeOwnerScope != activeScope) {
+                                return@launch
+                            }
+                            val consumed = PendingSnoozeStore.consume(
+                                context,
+                                activeScope,
+                                alarmId,
+                                AlarmForegroundService.KIND_CUSTOM
+                            )
+                            if (snoozeOwnerScope.isNotBlank() && consumed == null) {
+                                return@launch
+                            }
+                            consumed
+                        } else null
+
                         val db = SoloSystemDatabase.getInstance(context)
                         val entity = if (alarmId > 0L) db.alarmDao().getById(alarmId) else null
-                        val finalLabel = entity?.label ?: label
-                        val finalSound = entity?.soundType ?: soundType
-                        val finalVibrate = entity?.vibrate ?: vibrate
+                        val finalLabel = entity?.label ?: consumedSnooze?.label ?: label
+                        val finalSound = entity?.soundType ?: consumedSnooze?.soundType ?: soundType
+                        val finalVibrate = entity?.vibrate ?: consumedSnooze?.vibrate ?: vibrate
                         val finalRepeat = entity?.repeatDaysCsv ?: repeatCsv
 
-                        // Reschedule next occurrence (or turn off one-time alarm)
+                        // For normal fires, reschedule next occurrence (or turn off one-time alarm).
+                        // For snooze fires, leave existing one-time/repeating enabled state and normal schedule untouched.
                         if (entity != null) {
-                            if (DayScheduleHelper.parseDays(finalRepeat).isEmpty()) {
+                            if (isSnooze) {
+                                db.alarmDao().update(entity.copy(lastTriggeredAt = System.currentTimeMillis()))
+                            } else if (DayScheduleHelper.parseDays(finalRepeat).isEmpty()) {
                                 db.alarmDao().update(entity.copy(isEnabled = false, lastTriggeredAt = System.currentTimeMillis()))
                             } else {
                                 db.alarmDao().update(entity.copy(lastTriggeredAt = System.currentTimeMillis()))
@@ -77,7 +100,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
 
                         db.notificationLogDao().insert(
                             NotificationLogEntity(
-                                title = "Alarm: $finalLabel",
+                                title = if (isSnooze) "Alarm (Snoozed): $finalLabel" else "Alarm: $finalLabel",
                                 message = "Triggered at ${
                                     DayScheduleHelper.formatTime(
                                         java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),
@@ -92,7 +115,16 @@ class AlarmActionReceiver : BroadcastReceiver() {
                             com.example.data.repository.ClockPreferencesStore.loadAlarmMeta(context, alarmId)
                         } else com.example.data.repository.AlarmMeta()
                         val soundPrefs = com.example.data.repository.SoundPreferencesStore.loadPreferences(context)
-                        val resolvedVolume = if (meta.volume > 0f) meta.volume else soundPrefs.alarmVolume
+                        val resolvedVolume = when {
+                            meta.volume > 0f -> meta.volume
+                            consumedSnooze != null && consumedSnooze.volume > 0f -> consumedSnooze.volume
+                            else -> soundPrefs.alarmVolume
+                        }
+                        val resolvedSnoozeMins = consumedSnooze?.snoozeMins ?: meta.snoozeMinutes
+                        val resolvedCustomUri = consumedSnooze?.customSoundUri?.ifBlank { null }
+                            ?: meta.customSoundUri.ifBlank { intentCustomSoundUri }
+                        val resolvedSoundId = consumedSnooze?.soundId?.ifBlank { null }
+                            ?: meta.soundId.ifBlank { intentSoundId }
 
                         AlarmForegroundService.startRinging(
                             context = context,
@@ -101,13 +133,13 @@ class AlarmActionReceiver : BroadcastReceiver() {
                             soundType = finalSound,
                             vibrate = finalVibrate,
                             volume = resolvedVolume,
-                            snoozeMins = meta.snoozeMinutes,
+                            snoozeMins = resolvedSnoozeMins,
                             kind = AlarmForegroundService.KIND_CUSTOM,
-                            customSoundUri = meta.customSoundUri.ifBlank { intentCustomSoundUri },
-                            soundId = meta.soundId.ifBlank { intentSoundId }
+                            customSoundUri = resolvedCustomUri,
+                            soundId = resolvedSoundId
                         )
                     } finally {
-                        pendingResult.finish()
+                        pendingResult?.finish()
                     }
                 }
             }

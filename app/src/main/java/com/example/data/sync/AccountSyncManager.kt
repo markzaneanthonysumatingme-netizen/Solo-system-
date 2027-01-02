@@ -58,6 +58,7 @@ enum class SyncPhase {
     SYNCING,
     SYNCED,
     OFFLINE_PENDING,
+    PAUSED_LOCAL_RESET,
     ERROR
 }
 
@@ -66,9 +67,26 @@ data class SyncUiState(
     val lastSyncedAtMs: Long = 0L,
     val lastRevision: Long = 0L,
     val hasPendingChanges: Boolean = false,
+    val isPausedAfterLocalReset: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null
 )
+
+data class RemoteRevisionInfo(
+    val exists: Boolean,
+    val revision: Long,
+    val updatedAtMs: Long
+)
+
+sealed class ResumeSyncResult {
+    data class Success(val newRevision: Long, val syncedAtMs: Long) : ResumeSyncResult()
+    data class Conflict(
+        val remoteRevision: Long,
+        val remoteUpdatedAtMs: Long,
+        val message: String
+    ) : ResumeSyncResult()
+    data class Failure(val message: String) : ResumeSyncResult()
+}
 
 internal enum class InitialSyncDecision {
     FIRST_UPLOAD,
@@ -80,6 +98,33 @@ internal enum class InitialSyncDecision {
 internal enum class AccountSwitchDecision {
     SAME_OR_UNBOUND,
     RESET_BEFORE_SYNC
+}
+
+internal enum class ResumeUploadDecision {
+    PROCEED_UPLOAD,
+    CONFLICT_REMOTE_NEWER
+}
+
+internal data class RemoteSyncSnapshot(
+    val exists: Boolean,
+    val data: String?,
+    val revision: Long,
+    val updatedAtMs: Long
+)
+
+internal sealed class RemoteReplaceTxResult {
+    data class Committed(val committedRevision: Long) : RemoteReplaceTxResult()
+    data class Conflict(val remoteRevision: Long, val remoteUpdatedAtMs: Long) : RemoteReplaceTxResult()
+}
+
+internal interface RemoteSyncClient {
+    suspend fun fetchLatest(uid: String): RemoteSyncSnapshot
+    suspend fun replaceIfNotNewer(
+        uid: String,
+        expectedLocalRevision: Long,
+        nowMs: Long,
+        buildJson: (committedRevision: Long) -> String
+    ): RemoteReplaceTxResult
 }
 
 /**
@@ -116,10 +161,14 @@ class AccountSyncManager(
     private val syncMutex = Mutex()
     private val isApplyingRemote = AtomicBoolean(false)
 
+    @Volatile
     private var activeAccount: GoogleAccountInfo? = null
     private var snapshotListener: ListenerRegistration? = null
     private var debouncePushJob: Job? = null
     private var networkCallbackRegistered = false
+
+    internal var remoteSyncClientOverride: RemoteSyncClient? = null
+    internal var networkCheckOverride: (() -> Boolean)? = null
 
     private val _syncState = MutableStateFlow(SyncUiState())
     val syncState: StateFlow<SyncUiState> = _syncState.asStateFlow()
@@ -131,6 +180,7 @@ class AccountSyncManager(
             if (validated && activeAccount != null) {
                 scope.launch(Dispatchers.IO) {
                     val uid = activeAccount?.uid ?: return@launch
+                    if (isSyncPausedForUid(uid)) return@launch
                     if (isPendingUpload(uid)) {
                         syncNow(reason = "network_restored")
                     } else if (snapshotListener == null) {
@@ -142,6 +192,7 @@ class AccountSyncManager(
 
         override fun onLost(network: Network) {
             val uid = activeAccount?.uid ?: return
+            if (isSyncPausedForUid(uid)) return
             if (!hasActiveNetwork() && isPendingUpload(uid)) {
                 _syncState.update {
                     it.copy(
@@ -160,8 +211,17 @@ class AccountSyncManager(
             stop()
             return
         }
+        val uid = account.uid
+        if (isSyncPausedForUid(uid)) {
+            detachListener()
+            debouncePushJob?.cancel()
+            unregisterNetworkCallbackIfNeeded()
+            activeAccount = account
+            _syncState.value = buildPausedState(uid)
+            return
+        }
         val previousUid = activeAccount?.uid
-        if (previousUid == account.uid && snapshotListener != null) {
+        if (previousUid == uid && snapshotListener != null) {
             return
         }
         detachListener()
@@ -171,6 +231,13 @@ class AccountSyncManager(
 
         scope.launch(Dispatchers.IO) {
             syncMutex.withLock {
+                if (activeAccount?.uid != uid) return@withLock
+                if (isSyncPausedForUid(uid)) {
+                    detachListener()
+                    unregisterNetworkCallbackIfNeeded()
+                    _syncState.value = buildPausedState(uid)
+                    return@withLock
+                }
                 performAccountStartupSync(account)
             }
         }
@@ -184,9 +251,41 @@ class AccountSyncManager(
         _syncState.value = SyncUiState(phase = SyncPhase.SIGNED_OUT)
     }
 
+    /**
+     * Persists a per-UID paused state after a local reset so no automatic uploads, downloads,
+     * reconnect syncs, debounced pushes, or sign-out flushes can overwrite or restore over the
+     * fresh local workspace until the user explicitly chooses Restore or Resume Sync.
+     */
+    fun pauseAfterLocalReset(uid: String) {
+        if (uid.isBlank()) return
+        debouncePushJob?.cancel()
+        detachListener()
+        if (activeAccount?.uid == uid) {
+            unregisterNetworkCallbackIfNeeded()
+        }
+        prefs.edit()
+            .putBoolean("$KEY_PAUSED_PREFIX$uid", true)
+            .putBoolean("$KEY_PENDING_PREFIX$uid", false)
+            .commit()
+        if (activeAccount?.uid == uid) {
+            _syncState.value = buildPausedState(uid)
+        }
+    }
+
+    fun isPausedForCurrentAccount(): Boolean {
+        val uid = activeAccount?.uid ?: return false
+        return isSyncPausedForUid(uid)
+    }
+
+    internal fun isSyncPausedForUid(uid: String): Boolean {
+        if (uid.isBlank()) return false
+        return prefs.getBoolean("$KEY_PAUSED_PREFIX$uid", false)
+    }
+
     fun onLocalDataChanged() {
         val uid = activeAccount?.uid ?: return
         if (isApplyingRemote.get()) return
+        if (isSyncPausedForUid(uid)) return
         if (getLocalOwnerUid() != uid) return
 
         setPendingUpload(uid, true)
@@ -214,7 +313,7 @@ class AccountSyncManager(
         debouncePushJob = scope.launch(Dispatchers.IO) {
             delay(DEBOUNCE_PUSH_MS)
             syncMutex.withLock {
-                if (activeAccount?.uid == uid) {
+                if (activeAccount?.uid == uid && !isSyncPausedForUid(uid)) {
                     pushLocalStateToCloud(uid)
                 }
             }
@@ -224,10 +323,21 @@ class AccountSyncManager(
     fun syncNow(reason: String = "manual") {
         val account = activeAccount ?: return
         if (account.uid.isBlank()) return
+        if (isSyncPausedForUid(account.uid)) {
+            debouncePushJob?.cancel()
+            detachListener()
+            unregisterNetworkCallbackIfNeeded()
+            _syncState.value = buildPausedState(account.uid)
+            return
+        }
         debouncePushJob?.cancel()
         scope.launch(Dispatchers.IO) {
             syncMutex.withLock {
                 if (activeAccount?.uid != account.uid) return@withLock
+                if (isSyncPausedForUid(account.uid)) {
+                    _syncState.value = buildPausedState(account.uid)
+                    return@withLock
+                }
                 if (!hasActiveNetwork()) {
                     val pending = isPendingUpload(account.uid)
                     _syncState.update {
@@ -256,8 +366,10 @@ class AccountSyncManager(
     suspend fun flushBeforeSignOut() = withContext(Dispatchers.IO) {
         val uid = activeAccount?.uid ?: return@withContext
         debouncePushJob?.cancel()
+        if (isSyncPausedForUid(uid)) return@withContext
         if (isPendingUpload(uid) && hasActiveNetwork() && getLocalOwnerUid() == uid) {
             syncMutex.withLock {
+                if (isSyncPausedForUid(uid)) return@withLock
                 try {
                     withTimeout(SIGNOUT_FLUSH_TIMEOUT_MS) {
                         pushLocalStateToCloud(uid)
@@ -307,19 +419,24 @@ class AccountSyncManager(
     fun onCloudBackupManuallyRestored(restoredJson: String) {
         val uid = activeAccount?.uid ?: return
         val remoteMeta = BackupManager.extractSyncMeta(restoredJson)
+        val rev = remoteMeta?.revision ?: getLastSyncedRevision(uid)
+        val syncedAt = System.currentTimeMillis()
         setLocalOwnerUid(uid)
-        setLastSyncedRevision(uid, remoteMeta?.revision ?: getLastSyncedRevision(uid))
-        setPendingUpload(uid, false)
-        setLastSyncedAtMs(uid, System.currentTimeMillis())
+        clearPausedAndCommitSyncState(uid = uid, revision = rev, syncedAtMs = syncedAt)
         _syncState.update {
             it.copy(
                 phase = SyncPhase.SYNCED,
-                lastRevision = getLastSyncedRevision(uid),
-                lastSyncedAtMs = getLastSyncedAtMs(uid),
+                lastRevision = rev,
+                lastSyncedAtMs = syncedAt,
                 hasPendingChanges = false,
+                isPausedAfterLocalReset = false,
                 statusMessage = "Synced across devices",
                 errorMessage = null
             )
+        }
+        if (hasActiveNetwork()) {
+            registerNetworkCallbackIfNeeded()
+            attachSnapshotListener(uid)
         }
     }
 
@@ -327,6 +444,8 @@ class AccountSyncManager(
      * Restores a manually confirmed cloud backup under the sync mutex & loop guard so
      * Room data, compressed profile photo, and portable settings all restore together
      * without triggering a redundant re-upload back to Firestore.
+     *
+     * Only clears a paused-after-reset state after the restore completes cleanly.
      */
     suspend fun applyManualCloudRestore(
         uid: String,
@@ -336,31 +455,222 @@ class AccountSyncManager(
     ): BackupManager.CloudRestoreResult = withContext(Dispatchers.IO) {
         syncMutex.withLock {
             isApplyingRemote.set(true)
+            val wasPaused = isSyncPausedForUid(uid)
             try {
                 val restoreResult = BackupManager.importFromCloudJson(db, jsonText, availableImportedSoundIds)
-                if (!restoreResult.success) return@withLock restoreResult
+                if (!restoreResult.success) {
+                    if (wasPaused && activeAccount?.uid == uid) {
+                        _syncState.value = buildPausedState(
+                            uid = uid,
+                            errorMessage = restoreResult.errorMessage ?: "Could not restore cloud backup. Sync remains paused."
+                        )
+                    }
+                    return@withLock restoreResult
+                }
                 applySyncEnvelopeExtras(uid, jsonText)
                 val remoteMeta = BackupManager.extractSyncMeta(jsonText)
                 val rev = remoteMeta?.revision?.takeIf { it > 0L } ?: getLastSyncedRevision(uid)
                 val syncedAt = remoteUpdatedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
                 setLocalOwnerUid(uid)
-                setLastSyncedRevision(uid, rev)
-                setPendingUpload(uid, false)
-                setLastSyncedAtMs(uid, syncedAt)
-                _syncState.update {
-                    it.copy(
-                        phase = SyncPhase.SYNCED,
-                        lastRevision = rev,
-                        lastSyncedAtMs = syncedAt,
-                        hasPendingChanges = false,
-                        statusMessage = "Synced across devices",
-                        errorMessage = null
-                    )
+                clearPausedAndCommitSyncState(uid = uid, revision = rev, syncedAtMs = syncedAt)
+                if (activeAccount?.uid == uid) {
+                    _syncState.update {
+                        it.copy(
+                            phase = SyncPhase.SYNCED,
+                            lastRevision = rev,
+                            lastSyncedAtMs = syncedAt,
+                            hasPendingChanges = false,
+                            isPausedAfterLocalReset = false,
+                            statusMessage = "Synced across devices",
+                            errorMessage = null
+                        )
+                    }
+                    if (hasActiveNetwork()) {
+                        registerNetworkCallbackIfNeeded()
+                        attachSnapshotListener(uid)
+                    }
                 }
                 restoreResult
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Manual cloud restore failed; preserving paused state=$wasPaused", e)
+                if (wasPaused && activeAccount?.uid == uid) {
+                    _syncState.value = buildPausedState(
+                        uid = uid,
+                        errorMessage = "Cloud restore failed. Local data and paused sync state were preserved."
+                    )
+                }
+                BackupManager.CloudRestoreResult(
+                    success = false,
+                    errorMessage = "Cloud restore failed. Local data was kept unchanged."
+                )
             } finally {
                 delay(600L)
                 isApplyingRemote.set(false)
+            }
+        }
+    }
+
+    /**
+     * Fetches the current server revision and timestamp for [uid] without modifying local or
+     * remote data, used before asking the user to confirm replacing their cloud backup.
+     */
+    suspend fun inspectRemoteRevision(uid: String): Result<RemoteRevisionInfo> = withContext(Dispatchers.IO) {
+        if (uid.isBlank()) return@withContext Result.failure(IllegalArgumentException("Invalid account."))
+        if (!hasActiveNetwork()) {
+            return@withContext Result.failure(IllegalStateException("You are offline. Connect to the internet to check your cloud backup."))
+        }
+        try {
+            val client = resolveRemoteClient()
+                ?: return@withContext Result.failure(IllegalStateException("Cloud sync service unavailable right now."))
+            val snapshot = withTimeout(REQUEST_TIMEOUT_MS) {
+                client.fetchLatest(uid)
+            }
+            Result.success(
+                RemoteRevisionInfo(
+                    exists = snapshot.exists,
+                    revision = snapshot.revision,
+                    updatedAtMs = snapshot.updatedAtMs
+                )
+            )
+        } catch (e: TimeoutCancellationException) {
+            Result.failure(IllegalStateException("Timed out checking cloud backup. Sync remains paused."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to inspect remote revision for $uid", e)
+            Result.failure(IllegalStateException("Could not check cloud backup right now. Sync remains paused."))
+        }
+    }
+
+    /**
+     * Explicitly resumes cloud sync after a local reset by replacing the preserved cloud backup
+     * with the current local workspace. Checks the current server revision atomically inside a
+     * transaction and refuses to overwrite a newer remote revision.
+     *
+     * On conflict or failure, keeps local data, cloud backup, and paused state intact.
+     */
+    suspend fun resumeSyncReplacingCloudBackup(
+        uid: String,
+        expectedKnownRevision: Long? = null
+    ): ResumeSyncResult = withContext(Dispatchers.IO) {
+        syncMutex.withLock {
+            if (uid.isBlank() || activeAccount?.uid != uid) {
+                return@withLock ResumeSyncResult.Failure("Signed-in account changed. Sync remains paused.")
+            }
+            if (!hasActiveNetwork()) {
+                val msg = "You are offline. Connect to the internet to replace your cloud backup and resume sync."
+                _syncState.value = buildPausedState(uid, errorMessage = msg)
+                return@withLock ResumeSyncResult.Failure(msg)
+            }
+            val client = resolveRemoteClient() ?: run {
+                val msg = "Cloud sync service unavailable right now. Sync remains paused."
+                _syncState.value = buildPausedState(uid, errorMessage = msg)
+                return@withLock ResumeSyncResult.Failure(msg)
+            }
+
+            try {
+                val baseJson = BackupManager.exportToJson(db, pretty = false)
+                val profile = db.userProfileDao().getProfileOnce()
+                val hasCustomAvatar = !profile?.customAvatarPath.isNullOrBlank()
+                val avatarBase64 = if (hasCustomAvatar) {
+                    AvatarStorage.encodeAvatarToBase64(profile?.customAvatarPath.orEmpty())
+                } else {
+                    null
+                }
+                val portableSettings = JSONObject().apply {
+                    put("glass", onExportGlassSettings())
+                    put("clock", clockStore.exportPortableJson())
+                    put("sound", soundStore.exportPortableJson())
+                    put("training", trainingStore.exportPortableJson())
+                    put("listOrder", listOrderStore.exportPortableJson(uid))
+                }
+                val knownLocalRev = expectedKnownRevision ?: getLastSyncedRevision(uid)
+                val nowMs = System.currentTimeMillis()
+                val initialPayload = buildSizedSyncJson(
+                    baseJson = baseJson,
+                    revision = knownLocalRev + 1L,
+                    updatedAtMs = nowMs,
+                    ownerUid = uid,
+                    avatarBase64 = avatarBase64,
+                    hasCustomAvatar = hasCustomAvatar,
+                    portableSettings = portableSettings
+                ) ?: run {
+                    val msg = "Data exceeds 900 KB cloud sync limit. Sync remains paused."
+                    _syncState.value = buildPausedState(uid, errorMessage = msg)
+                    return@withLock ResumeSyncResult.Failure(msg)
+                }
+
+                val txResult = withTimeout(REQUEST_TIMEOUT_MS) {
+                    client.replaceIfNotNewer(
+                        uid = uid,
+                        expectedLocalRevision = knownLocalRev,
+                        nowMs = nowMs
+                    ) { committedRev ->
+                        if (committedRev == knownLocalRev + 1L) {
+                            initialPayload
+                        } else {
+                            buildSizedSyncJson(
+                                baseJson = baseJson,
+                                revision = committedRev,
+                                updatedAtMs = nowMs,
+                                ownerUid = uid,
+                                avatarBase64 = avatarBase64,
+                                hasCustomAvatar = hasCustomAvatar,
+                                portableSettings = portableSettings
+                            ) ?: initialPayload
+                        }
+                    }
+                }
+
+                when (txResult) {
+                    is RemoteReplaceTxResult.Conflict -> {
+                        val msg = "A newer cloud backup (revision ${txResult.remoteRevision}) exists. Nothing was overwritten and sync remains paused."
+                        _syncState.value = buildPausedState(uid, errorMessage = msg)
+                        ResumeSyncResult.Conflict(
+                            remoteRevision = txResult.remoteRevision,
+                            remoteUpdatedAtMs = txResult.remoteUpdatedAtMs,
+                            message = msg
+                        )
+                    }
+                    is RemoteReplaceTxResult.Committed -> {
+                        setLocalOwnerUid(uid)
+                        clearPausedAndCommitSyncState(
+                            uid = uid,
+                            revision = txResult.committedRevision,
+                            syncedAtMs = nowMs
+                        )
+                        _syncState.value = SyncUiState(
+                            phase = SyncPhase.SYNCED,
+                            lastSyncedAtMs = nowMs,
+                            lastRevision = txResult.committedRevision,
+                            hasPendingChanges = false,
+                            isPausedAfterLocalReset = false,
+                            statusMessage = "Cloud backup replaced · Sync resumed",
+                            errorMessage = null
+                        )
+                        if (activeAccount?.uid == uid && hasActiveNetwork()) {
+                            registerNetworkCallbackIfNeeded()
+                            attachSnapshotListener(uid)
+                        }
+                        ResumeSyncResult.Success(
+                            newRevision = txResult.committedRevision,
+                            syncedAtMs = nowMs
+                        )
+                    }
+                }
+            } catch (e: TimeoutCancellationException) {
+                val msg = "Timed out replacing cloud backup. Cloud backup and paused state were preserved."
+                _syncState.value = buildPausedState(uid, errorMessage = msg)
+                ResumeSyncResult.Failure(msg)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to replace cloud backup and resume sync for $uid", e)
+                val msg = "Could not replace cloud backup. Local data, cloud backup, and paused state were preserved."
+                _syncState.value = buildPausedState(uid, errorMessage = msg)
+                ResumeSyncResult.Failure(msg)
             }
         }
     }
@@ -401,6 +711,7 @@ class AccountSyncManager(
 
     fun recordManualUpload(uid: String, revision: Long, updatedAtMs: Long) {
         if (activeAccount?.uid != uid) return
+        if (isSyncPausedForUid(uid)) return
         setLocalOwnerUid(uid)
         setLastSyncedRevision(uid, maxOf(getLastSyncedRevision(uid), revision))
         setPendingUpload(uid, false)
@@ -411,6 +722,7 @@ class AccountSyncManager(
                 lastSyncedAtMs = updatedAtMs,
                 lastRevision = maxOf(it.lastRevision, revision),
                 hasPendingChanges = false,
+                isPausedAfterLocalReset = false,
                 statusMessage = "Synced across devices",
                 errorMessage = null
             )
@@ -419,6 +731,12 @@ class AccountSyncManager(
 
     private suspend fun performAccountStartupSync(account: GoogleAccountInfo) {
         val uid = account.uid
+        if (isSyncPausedForUid(uid)) {
+            detachListener()
+            unregisterNetworkCallbackIfNeeded()
+            _syncState.value = buildPausedState(uid)
+            return
+        }
         val previousOwner = getLocalOwnerUid()
         val switchDecision = decideAccountSwitch(previousOwner, uid)
 
@@ -426,6 +744,7 @@ class AccountSyncManager(
             it.copy(
                 phase = SyncPhase.CHECKING,
                 hasPendingChanges = isPendingUpload(uid),
+                isPausedAfterLocalReset = false,
                 statusMessage = "Loading your cloud account…",
                 errorMessage = null
             )
@@ -444,13 +763,15 @@ class AccountSyncManager(
             if (getLocalOwnerUid().isBlank()) {
                 setLocalOwnerUid(uid)
             }
+            if (activeAccount?.uid != uid || isSyncPausedForUid(uid)) return
             val pending = isPendingUpload(uid)
-            _syncState.update {
+            updateSyncStateIfActive(uid) {
                 it.copy(
                     phase = if (pending) SyncPhase.OFFLINE_PENDING else SyncPhase.IDLE,
                     lastSyncedAtMs = getLastSyncedAtMs(uid),
                     lastRevision = getLastSyncedRevision(uid),
                     hasPendingChanges = pending,
+                    isPausedAfterLocalReset = false,
                     statusMessage = "Offline · Using saved data on this device",
                     errorMessage = null
                 )
@@ -459,15 +780,20 @@ class AccountSyncManager(
         }
 
         performReconcileSync(account, reason = "startup")
-        if (activeAccount?.uid == uid) {
+        if (activeAccount?.uid == uid && !isSyncPausedForUid(uid)) {
             attachSnapshotListener(uid)
         }
     }
 
     private suspend fun performReconcileSync(account: GoogleAccountInfo, reason: String) {
         val uid = account.uid
-        val firestore = getFirestoreOrNull() ?: run {
-            _syncState.update {
+        if (activeAccount?.uid != uid) return
+        if (isSyncPausedForUid(uid)) {
+            _syncState.value = buildPausedState(uid)
+            return
+        }
+        val client = resolveRemoteClient() ?: run {
+            updateSyncStateIfActive(uid) {
                 it.copy(
                     phase = SyncPhase.ERROR,
                     errorMessage = "Cloud sync service unavailable right now."
@@ -476,24 +802,20 @@ class AccountSyncManager(
             return
         }
 
-        val docRef = userSyncDoc(firestore, uid)
         try {
             val snap = withTimeout(REQUEST_TIMEOUT_MS) {
-                docRef.get(Source.SERVER).awaitResult()
+                client.fetchLatest(uid)
             }
-            val remoteJson = if (snap.exists()) snap.getString(CloudBackupRepository.FIELD_DATA) else null
-            val remoteMeta = remoteJson?.let { BackupManager.extractSyncMeta(it) }
-            val remoteUpdatedAtMs = readTimestampMs(snap.get(CloudBackupRepository.FIELD_UPDATED_AT))
-            val remoteRevision = when {
-                remoteMeta != null && remoteMeta.revision > 0L -> remoteMeta.revision
-                snap.exists() -> 1L
-                else -> 0L
-            }
+            // Account may have changed or been paused while fetching.
+            if (activeAccount?.uid != uid || isSyncPausedForUid(uid)) return
+            val remoteJson = snap.data
+            val remoteUpdatedAtMs = snap.updatedAtMs
+            val remoteRevision = snap.revision
             val localRevision = getLastSyncedRevision(uid)
             val pendingLocal = isPendingUpload(uid)
 
             val decision = decideInitialSyncAction(
-                remoteExists = snap.exists() && !remoteJson.isNullOrBlank(),
+                remoteExists = snap.exists && !remoteJson.isNullOrBlank(),
                 remoteRevision = remoteRevision,
                 localRevision = localRevision,
                 hasPendingLocalChanges = pendingLocal
@@ -515,7 +837,7 @@ class AccountSyncManager(
                                 else -> null
                             }
                             if (msg != null) {
-                                _syncState.update { it.copy(statusMessage = msg) }
+                                updateSyncStateIfActive(uid) { it.copy(statusMessage = msg) }
                             }
                         }
                     }
@@ -528,12 +850,13 @@ class AccountSyncManager(
                     setLocalOwnerUid(uid)
                     val syncedAt = remoteUpdatedAtMs.takeIf { it > 0L } ?: getLastSyncedAtMs(uid)
                     setLastSyncedAtMs(uid, syncedAt)
-                    _syncState.update {
+                    updateSyncStateIfActive(uid) {
                         it.copy(
                             phase = SyncPhase.SYNCED,
                             lastSyncedAtMs = syncedAt,
                             lastRevision = localRevision,
                             hasPendingChanges = false,
+                            isPausedAfterLocalReset = false,
                             statusMessage = "Synced across devices",
                             errorMessage = null
                         )
@@ -548,7 +871,7 @@ class AccountSyncManager(
             handleSyncException(uid, e, "check cloud account")
         } finally {
             // Re-attach real-time listener after recovering from an offline startup.
-            if (activeAccount?.uid == uid && snapshotListener == null && hasActiveNetwork()) {
+            if (activeAccount?.uid == uid && !isSyncPausedForUid(uid) && snapshotListener == null && hasActiveNetwork()) {
                 attachSnapshotListener(uid)
             }
         }
@@ -556,6 +879,7 @@ class AccountSyncManager(
 
     private suspend fun pushLocalStateToCloud(uid: String) {
         if (activeAccount?.uid != uid) return
+        if (isSyncPausedForUid(uid)) return
         if (getLocalOwnerUid() != uid) return
         if (!hasActiveNetwork()) {
             setPendingUpload(uid, true)
@@ -677,7 +1001,7 @@ class AccountSyncManager(
 
             if (pulledConflictJson != null) {
                 applyRemoteSnapshot(uid, pulledConflictJson!!, pulledConflictRev, pulledConflictUpdatedMs)
-                _syncState.update {
+                updateSyncStateIfActive(uid) {
                     it.copy(
                         phase = SyncPhase.SYNCED,
                         statusMessage = "Updated with newer changes from another device",
@@ -690,7 +1014,7 @@ class AccountSyncManager(
             setLastSyncedRevision(uid, committedRevision)
             setPendingUpload(uid, false)
             setLastSyncedAtMs(uid, nowMs)
-            _syncState.update {
+            updateSyncStateIfActive(uid) {
                 it.copy(
                     phase = SyncPhase.SYNCED,
                     lastSyncedAtMs = nowMs,
@@ -766,13 +1090,14 @@ class AccountSyncManager(
         remoteRevision: Long,
         remoteUpdatedAtMs: Long
     ): Boolean {
+        if (isSyncPausedForUid(uid)) return false
         isApplyingRemote.set(true)
         return try {
             val availableSounds = soundStore.preferences.value.importedSounds.map { it.id }.toSet()
             val restoreResult = BackupManager.importFromCloudJson(db, remoteJson, availableSounds)
             if (!restoreResult.success) {
                 Log.w(TAG, "Remote sync snapshot rejected: ${restoreResult.errorMessage}")
-                _syncState.update {
+                updateSyncStateIfActive(uid) {
                     it.copy(
                         phase = SyncPhase.ERROR,
                         errorMessage = restoreResult.errorMessage ?: "Could not apply cloud update."
@@ -788,7 +1113,7 @@ class AccountSyncManager(
             setLastSyncedRevision(uid, remoteRevision)
             setPendingUpload(uid, false)
             setLastSyncedAtMs(uid, syncedAt)
-            _syncState.update {
+            updateSyncStateIfActive(uid) {
                 it.copy(
                     phase = SyncPhase.SYNCED,
                     lastSyncedAtMs = syncedAt,
@@ -804,7 +1129,7 @@ class AccountSyncManager(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed to apply remote cloud state", e)
-            _syncState.update {
+            updateSyncStateIfActive(uid) {
                 it.copy(
                     phase = SyncPhase.ERROR,
                     errorMessage = "Could not apply synced update from cloud."
@@ -881,9 +1206,11 @@ class AccountSyncManager(
 
     private fun attachSnapshotListener(uid: String) {
         detachListener()
+        if (isSyncPausedForUid(uid)) return
         val firestore = getFirestoreOrNull() ?: return
         val docRef = userSyncDoc(firestore, uid)
         snapshotListener = docRef.addSnapshotListener(MetadataChanges.EXCLUDE) { snapshot, error ->
+            if (isSyncPausedForUid(uid)) return@addSnapshotListener
             if (error != null) {
                 if (activeAccount?.uid == uid) {
                     Log.w(TAG, "Real-time sync listener error: ${error.code}")
@@ -922,7 +1249,10 @@ class AccountSyncManager(
 
             scope.launch(Dispatchers.IO) {
                 syncMutex.withLock {
-                    if (activeAccount?.uid == uid && remoteRevision > getLastSyncedRevision(uid)) {
+                    if (activeAccount?.uid == uid &&
+                        !isSyncPausedForUid(uid) &&
+                        remoteRevision > getLastSyncedRevision(uid)
+                    ) {
                         applyRemoteSnapshot(uid, remoteJson, remoteRevision, updatedAtMs)
                     }
                 }
@@ -959,9 +1289,18 @@ class AccountSyncManager(
         }
     }
 
+    private inline fun updateSyncStateIfActive(
+        uid: String,
+        crossinline transform: (SyncUiState) -> SyncUiState
+    ) {
+        if (activeAccount?.uid == uid && !isSyncPausedForUid(uid)) {
+            _syncState.update { transform(it) }
+        }
+    }
+
     private fun setPendingIfNeeded(uid: String, msg: String) {
         val pending = isPendingUpload(uid)
-        _syncState.update {
+        updateSyncStateIfActive(uid) {
             it.copy(
                 phase = if (pending) SyncPhase.OFFLINE_PENDING else SyncPhase.ERROR,
                 hasPendingChanges = pending,
@@ -979,19 +1318,19 @@ class AccountSyncManager(
                     uid,
                     "Offline · Changes will sync when internet returns"
                 )
-                FirebaseFirestoreException.Code.PERMISSION_DENIED -> _syncState.update {
+                FirebaseFirestoreException.Code.PERMISSION_DENIED -> updateSyncStateIfActive(uid) {
                     it.copy(
                         phase = SyncPhase.ERROR,
                         errorMessage = "Cloud sync denied by Firestore Rules (PERMISSION_DENIED)."
                     )
                 }
-                FirebaseFirestoreException.Code.UNAUTHENTICATED -> _syncState.update {
+                FirebaseFirestoreException.Code.UNAUTHENTICATED -> updateSyncStateIfActive(uid) {
                     it.copy(
                         phase = SyncPhase.ERROR,
                         errorMessage = "Google session expired. Sign in again to sync."
                     )
                 }
-                else -> _syncState.update {
+                else -> updateSyncStateIfActive(uid) {
                     it.copy(
                         phase = SyncPhase.ERROR,
                         errorMessage = "Could not $action (${e.code})."
@@ -1005,6 +1344,7 @@ class AccountSyncManager(
     }
 
     private fun hasActiveNetwork(): Boolean {
+        networkCheckOverride?.let { return it() }
         return try {
             val cm = connectivityManager ?: return false
             val network = cm.activeNetwork ?: return false
@@ -1014,6 +1354,102 @@ class AccountSyncManager(
         } catch (_: Exception) {
             false
         }
+    }
+
+    private fun resolveRemoteClient(): RemoteSyncClient? {
+        remoteSyncClientOverride?.let { return it }
+        val firestore = getFirestoreOrNull() ?: return null
+        return object : RemoteSyncClient {
+            override suspend fun fetchLatest(uid: String): RemoteSyncSnapshot {
+                val snap = userSyncDoc(firestore, uid).get(Source.SERVER).awaitResult()
+                val remoteJson = if (snap.exists()) snap.getString(CloudBackupRepository.FIELD_DATA) else null
+                val remoteMeta = remoteJson?.let { BackupManager.extractSyncMeta(it) }
+                val remoteUpdatedAtMs = readTimestampMs(snap.get(CloudBackupRepository.FIELD_UPDATED_AT))
+                val remoteRevision = when {
+                    remoteMeta != null && remoteMeta.revision > 0L -> remoteMeta.revision
+                    snap.exists() -> 1L
+                    else -> 0L
+                }
+                return RemoteSyncSnapshot(
+                    exists = snap.exists() && !remoteJson.isNullOrBlank(),
+                    data = remoteJson,
+                    revision = remoteRevision,
+                    updatedAtMs = remoteUpdatedAtMs
+                )
+            }
+
+            override suspend fun replaceIfNotNewer(
+                uid: String,
+                expectedLocalRevision: Long,
+                nowMs: Long,
+                buildJson: (committedRevision: Long) -> String
+            ): RemoteReplaceTxResult {
+                val docRef = userSyncDoc(firestore, uid)
+                var outcome: RemoteReplaceTxResult = RemoteReplaceTxResult.Committed(expectedLocalRevision + 1L)
+                firestore.runTransaction { tx ->
+                    val existing = tx.get(docRef)
+                    val existingData = if (existing.exists()) existing.getString(CloudBackupRepository.FIELD_DATA) else null
+                    val existingMeta = existingData?.let { BackupManager.extractSyncMeta(it) }
+                    val remoteRev = when {
+                        existingMeta != null && existingMeta.revision > 0L -> existingMeta.revision
+                        existing.exists() -> 1L
+                        else -> 0L
+                    }
+                    val remoteExists = existing.exists() && !existingData.isNullOrBlank()
+                    if (decideResumeUploadRevisionCheck(
+                            remoteExists = remoteExists,
+                            remoteRevision = remoteRev,
+                            expectedLocalRevision = expectedLocalRevision
+                        ) == ResumeUploadDecision.CONFLICT_REMOTE_NEWER
+                    ) {
+                        outcome = RemoteReplaceTxResult.Conflict(
+                            remoteRevision = remoteRev,
+                            remoteUpdatedAtMs = readTimestampMs(existing.get(CloudBackupRepository.FIELD_UPDATED_AT))
+                        )
+                        return@runTransaction null
+                    }
+                    val committedRevision = remoteRev + 1L
+                    val finalJson = buildJson(committedRevision)
+                    val createdAt = if (existing.exists()) {
+                        existing.get(CloudBackupRepository.FIELD_CREATED_AT) ?: FieldValue.serverTimestamp()
+                    } else {
+                        FieldValue.serverTimestamp()
+                    }
+                    tx.set(
+                        docRef,
+                        mapOf(
+                            CloudBackupRepository.FIELD_DATA to finalJson,
+                            CloudBackupRepository.FIELD_CREATED_AT to createdAt,
+                            CloudBackupRepository.FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                            CloudBackupRepository.FIELD_VERSION to BackupManager.BACKUP_VERSION
+                        )
+                    )
+                    outcome = RemoteReplaceTxResult.Committed(committedRevision)
+                    null
+                }.awaitResult()
+                return outcome
+            }
+        }
+    }
+
+    private fun buildPausedState(uid: String, errorMessage: String? = null): SyncUiState =
+        SyncUiState(
+            phase = SyncPhase.PAUSED_LOCAL_RESET,
+            lastSyncedAtMs = getLastSyncedAtMs(uid),
+            lastRevision = getLastSyncedRevision(uid),
+            hasPendingChanges = false,
+            isPausedAfterLocalReset = true,
+            statusMessage = "Cloud sync paused after local reset · Existing cloud backup is preserved",
+            errorMessage = errorMessage
+        )
+
+    private fun clearPausedAndCommitSyncState(uid: String, revision: Long, syncedAtMs: Long) {
+        prefs.edit()
+            .putBoolean("$KEY_PAUSED_PREFIX$uid", false)
+            .putBoolean("$KEY_PENDING_PREFIX$uid", false)
+            .putLong("$KEY_REV_PREFIX$uid", revision.coerceAtLeast(0L))
+            .putLong("$KEY_SYNCED_AT_PREFIX$uid", syncedAtMs.coerceAtLeast(0L))
+            .commit()
     }
 
     private fun getFirestoreOrNull(): FirebaseFirestore? {
@@ -1076,6 +1512,7 @@ class AccountSyncManager(
         private const val KEY_REV_PREFIX = "last_revision_"
         private const val KEY_PENDING_PREFIX = "pending_upload_"
         private const val KEY_SYNCED_AT_PREFIX = "last_synced_at_"
+        private const val KEY_PAUSED_PREFIX = "sync_paused_local_reset_"
         private const val DEBOUNCE_PUSH_MS = 1_800L
         private const val REQUEST_TIMEOUT_MS = 20_000L
         private const val SIGNOUT_FLUSH_TIMEOUT_MS = 6_000L
@@ -1098,5 +1535,16 @@ class AccountSyncManager(
             hasPendingLocalChanges -> InitialSyncDecision.PUSH_LOCAL
             else -> InitialSyncDecision.NO_OP
         }
+
+        internal fun decideResumeUploadRevisionCheck(
+            remoteExists: Boolean,
+            remoteRevision: Long,
+            expectedLocalRevision: Long
+        ): ResumeUploadDecision =
+            if (remoteExists && remoteRevision > expectedLocalRevision) {
+                ResumeUploadDecision.CONFLICT_REMOTE_NEWER
+            } else {
+                ResumeUploadDecision.PROCEED_UPLOAD
+            }
     }
 }

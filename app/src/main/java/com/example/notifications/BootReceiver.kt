@@ -31,9 +31,10 @@ class BootReceiver : BroadcastReceiver() {
                 db.sleepScheduleDao().getAllOnce().filter { it.isEnabled }.forEach { schedule ->
                     SystemAlarmScheduler.scheduleSleepSchedule(context, schedule)
                 }
+                SystemAlarmScheduler.restorePendingSnoozes(context, db)
             } catch (_: Throwable) {
             } finally {
-                pendingResult.finish()
+                pendingResult?.finish()
             }
         }
     }

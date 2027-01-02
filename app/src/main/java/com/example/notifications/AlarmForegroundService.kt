@@ -69,6 +69,11 @@ class AlarmForegroundService : Service() {
         when (action) {
             ACTION_STOP -> {
                 stopAlarmMedia()
+                SystemAlarmScheduler.cancelSnoozeAlarm(
+                    context = applicationContext,
+                    alarmId = if (kind == KIND_SLEEP_WAKE) scheduleId else alarmId,
+                    kind = kind
+                )
                 sendBroadcast(Intent(ACTION_RINGING_DISMISSED).setPackage(packageName))
                 if (kind == KIND_SLEEP_WAKE) {
                     sleepCleanupJob?.cancel()

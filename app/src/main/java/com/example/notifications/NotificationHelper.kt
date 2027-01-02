@@ -20,6 +20,7 @@ object NotificationHelper {
     const val CHANNEL_FOCUS = "system_focus_timer"
     const val CHANNEL_DEADLINE = "system_deadlines"
     const val CHANNEL_STREAK = "system_habit_streaks"
+    const val CHANNEL_MISSED_ALARMS = "system_missed_alarms_v1"
 
     const val TYPE_DAILY_REMINDER = "daily_reminder"
     const val TYPE_FOCUS_REMINDER = "focus_reminder"
@@ -52,7 +53,15 @@ object NotificationHelper {
                 CHANNEL_STREAK,
                 context.getString(R.string.notif_channel_streak),
                 NotificationManager.IMPORTANCE_DEFAULT
-            ).apply { description = "Habit consistency and streak reminders" }
+            ).apply { description = "Habit consistency and streak reminders" },
+            NotificationChannel(
+                CHANNEL_MISSED_ALARMS,
+                "Missed Alarms",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Alerts for snoozed alarms whose time passed while the device was off"
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            }
         )
         mgr.createNotificationChannels(channels)
     }
@@ -99,6 +108,46 @@ object NotificationHelper {
                 if (channelId == CHANNEL_FOCUS) NotificationCompat.PRIORITY_HIGH
                 else NotificationCompat.PRIORITY_DEFAULT
             )
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
+        } catch (_: SecurityException) {}
+    }
+
+    /**
+     * Posts a high-priority missed-alarm notification while intentionally bypassing Quiet Hours
+     * so missed snoozed alarms after a restart are never silently suppressed.
+     */
+    fun sendMissedAlarmNotification(
+        context: Context,
+        notificationId: Int,
+        title: String,
+        body: String
+    ) {
+        if (!hasNotificationPermission(context)) return
+        createChannels(context)
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            notificationId,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_MISSED_ALARMS)
+            .setSmallIcon(R.drawable.ic_notif_system)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()

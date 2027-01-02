@@ -24,6 +24,7 @@
         <exclude domain="sharedpref" path="system_list_order_prefs.xml" />
         <exclude domain="sharedpref" path="system_sleep_dnd_prefs.xml" />
         <exclude domain="sharedpref" path="system_widget_snapshot.xml" />
+        <exclude domain="sharedpref" path="system_pending_snoozes_prefs.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="account_workspaces" />
@@ -38,5 +39,6 @@
         <exclude domain="sharedpref" path="system_list_order_prefs.xml" />
         <exclude domain="sharedpref" path="system_sleep_dnd_prefs.xml" />
         <exclude domain="sharedpref" path="system_widget_snapshot.xml" />
+        <exclude domain="sharedpref" path="system_pending_snoozes_prefs.xml" />
     </device-transfer>
 </data-extraction-rules>

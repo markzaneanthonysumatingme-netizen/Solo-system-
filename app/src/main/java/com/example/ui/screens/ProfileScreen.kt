@@ -91,6 +91,7 @@ import com.example.data.sync.SyncPhase
 import com.example.data.sync.SyncUiState
 import com.example.ui.viewmodel.CloudBackupUiState
 import com.example.ui.viewmodel.PendingCloudRestore
+import com.example.ui.viewmodel.ResumeSyncDialogUiState
 import com.example.ui.viewmodel.SecondaryScreen
 import java.text.DateFormat
 import java.util.Date
@@ -102,6 +103,7 @@ fun ProfileScreen(
     authState: GoogleAuthUiState,
     syncState: SyncUiState,
     cloudBackupState: CloudBackupUiState,
+    resumeSyncDialogState: ResumeSyncDialogUiState,
     unreadNotifications: Int,
     onEditProfile: (String, String, String) -> Unit,
     onChangeAvatar: () -> Unit,
@@ -115,6 +117,9 @@ fun ProfileScreen(
     onPrepareCloudRestore: () -> Unit,
     onConfirmCloudRestore: () -> Unit,
     onCancelCloudRestore: () -> Unit,
+    onPrepareResumeSync: () -> Unit,
+    onConfirmResumeSync: () -> Unit,
+    onCancelResumeSync: () -> Unit,
     onDeleteCloudBackup: () -> Unit,
     onClearCloudMessages: () -> Unit,
     onOpenSecondary: (SecondaryScreen) -> Unit,
@@ -183,9 +188,12 @@ fun ProfileScreen(
             GoogleAccountCard(
                 authState = authState,
                 syncState = syncState,
+                isCloudBusy = cloudBackupState.isBusy || resumeSyncDialogState.isCheckingRemote || resumeSyncDialogState.isUploading,
                 onSignIn = { onGoogleSignIn(context) },
                 onSignOut = { onGoogleSignOut(context) },
                 onSyncNow = onSyncNow,
+                onRestoreFromCloud = onPrepareCloudRestore,
+                onResumeSyncReplace = onPrepareResumeSync,
                 onDismissMessage = onClearAuthMessages
             )
         }
@@ -244,6 +252,7 @@ fun ProfileScreen(
             Spacer(Modifier.height(6.dp))
             CloudBackupCard(
                 isSignedIn = authState.account != null,
+                isSyncPaused = syncState.isPausedAfterLocalReset || syncState.phase == SyncPhase.PAUSED_LOCAL_RESET,
                 state = cloudBackupState,
                 onRefresh = onRefreshCloudBackup,
                 onBackUpClick = { showCloudUploadConfirm = true },
@@ -290,6 +299,18 @@ fun ProfileScreen(
         )
     }
 
+    if (resumeSyncDialogState.isVisible) {
+        ResumeSyncConfirmDialog(
+            state = resumeSyncDialogState,
+            onConfirmReplace = onConfirmResumeSync,
+            onRestoreInstead = {
+                onCancelResumeSync()
+                onPrepareCloudRestore()
+            },
+            onDismiss = onCancelResumeSync
+        )
+    }
+
     if (showCloudDeleteConfirm) {
         CloudDeleteConfirmDialog(
             lastBackupAtMs = cloudBackupState.lastBackupAtMs,
@@ -311,6 +332,7 @@ private val CLOUD_V1_EXCLUSIONS = listOf(
 @Composable
 private fun CloudBackupCard(
     isSignedIn: Boolean,
+    isSyncPaused: Boolean,
     state: CloudBackupUiState,
     onRefresh: () -> Unit,
     onBackUpClick: () -> Unit,
@@ -492,7 +514,7 @@ private fun CloudBackupCard(
                 ) {
                     Button(
                         onClick = onBackUpClick,
-                        enabled = !state.isBusy,
+                        enabled = !state.isBusy && !isSyncPaused,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AppColors.buttonColor,
@@ -825,12 +847,16 @@ private fun formatBackupSize(utf8Bytes: Int): String {
 private fun GoogleAccountCard(
     authState: GoogleAuthUiState,
     syncState: SyncUiState,
+    isCloudBusy: Boolean,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onSyncNow: () -> Unit,
+    onRestoreFromCloud: () -> Unit,
+    onResumeSyncReplace: () -> Unit,
     onDismissMessage: () -> Unit
 ) {
     val account = authState.account
+    val isPausedAfterReset = syncState.isPausedAfterLocalReset || syncState.phase == SyncPhase.PAUSED_LOCAL_RESET
     MinimalCard(modifier = Modifier.testTag("google_account_card")) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -937,6 +963,7 @@ private fun GoogleAccountCard(
                     SyncPhase.SYNCED -> Triple("Synced", AppColors.pastelMint, AppColors.inkMint)
                     SyncPhase.CHECKING, SyncPhase.SYNCING -> Triple("Syncing…", AppColors.pastelSky, AppColors.inkSky)
                     SyncPhase.OFFLINE_PENDING -> Triple("Pending", AppColors.pastelAmber, AppColors.inkAmber)
+                    SyncPhase.PAUSED_LOCAL_RESET -> Triple("Paused", AppColors.pastelAmber, AppColors.inkAmber)
                     SyncPhase.ERROR -> Triple("Sync issue", AppColors.pastelPink, AppColors.inkPink)
                     else -> Triple("Ready", AppColors.pastelSky, AppColors.inkSky)
                 }
@@ -972,22 +999,34 @@ private fun GoogleAccountCard(
                     }
                     IconButton(
                         onClick = onSyncNow,
-                        enabled = !authState.isBusy && syncState.phase != SyncPhase.SYNCING && syncState.phase != SyncPhase.CHECKING,
+                        enabled = !authState.isBusy &&
+                            !isPausedAfterReset &&
+                            syncState.phase != SyncPhase.SYNCING &&
+                            syncState.phase != SyncPhase.CHECKING,
                         modifier = Modifier.testTag("sync_now_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = "Sync now",
-                            tint = AppColors.textSecondary,
+                            tint = if (isPausedAfterReset) AppColors.textMuted.copy(alpha = 0.45f) else AppColors.textSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                 }
-                Text(
-                    text = "Your profile name, photo, habits, tasks, goals, wallets, sleep, alarms, and settings sync automatically across devices via your System account.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AppColors.textMuted
-                )
+                if (isPausedAfterReset) {
+                    PausedSyncBanner(
+                        errorMessage = syncState.errorMessage,
+                        isBusy = isCloudBusy || authState.isBusy,
+                        onRestoreFromCloud = onRestoreFromCloud,
+                        onResumeSyncReplace = onResumeSyncReplace
+                    )
+                } else {
+                    Text(
+                        text = "Your profile name, photo, habits, tasks, goals, wallets, sleep, alarms, and settings sync automatically across devices via your System account.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.textMuted
+                    )
+                }
             }
 
             if (!authState.errorMessage.isNullOrBlank()) {
@@ -1193,6 +1232,271 @@ private fun EditProfileDialog(
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.buttonColor, contentColor = AppColors.onButton),
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) { Text("Save") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PausedSyncBanner(
+    errorMessage: String?,
+    isBusy: Boolean,
+    onRestoreFromCloud: () -> Unit,
+    onResumeSyncReplace: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = AppColors.pastelAmber.copy(alpha = if (AppColors.isDark) 0.16f else 0.55f),
+        border = BorderStroke(1.dp, AppColors.inkAmber.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("paused_sync_banner")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CloudOff,
+                    contentDescription = "Cloud sync paused",
+                    tint = AppColors.inkAmber,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Cloud Sync Paused",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = AppColors.textPrimary
+                    )
+                    Text(
+                        text = "Automatic uploads and downloads are paused after your local reset. Your existing cloud backup is preserved and will not be overwritten or restored automatically.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.textSecondary
+                    )
+                    if (!errorMessage.isNullOrBlank()) {
+                        Text(
+                            text = errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AppColors.inkPink
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onRestoreFromCloud,
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AppColors.buttonColor,
+                        contentColor = AppColors.onButton
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("paused_sync_restore_button")
+                ) {
+                    Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Restore from Cloud", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = onResumeSyncReplace,
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, AppColors.inkAmber.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("paused_sync_resume_button")
+                ) {
+                    Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = AppColors.inkAmber, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Resume Sync (Replace Cloud Backup)",
+                        color = AppColors.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResumeSyncConfirmDialog(
+    state: ResumeSyncDialogUiState,
+    onConfirmReplace: () -> Unit,
+    onRestoreInstead: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = { if (!state.isUploading) onDismiss() }) {
+        GlassDialogSurface {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Replace Cloud Backup & Resume Sync?",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = AppColors.textPrimary
+                )
+                when {
+                    state.isCheckingRemote -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Text(
+                                text = "Checking current cloud backup revision…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AppColors.textSecondary
+                            )
+                        }
+                    }
+                    state.hasNewerRemoteConflict -> {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = AppColors.pastelPink.copy(alpha = if (AppColors.isDark) 0.16f else 0.55f),
+                            border = BorderStroke(1.dp, AppColors.inkPink.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Newer Cloud Backup Detected",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = AppColors.inkPink
+                                )
+                                Text(
+                                    text = state.errorMessage
+                                        ?: "Cloud backup revision ${state.cloudRevision} is newer than this device's last synced revision (${state.localKnownRevision}). Nothing was overwritten and sync stays paused.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AppColors.textPrimary
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        if (!state.errorMessage.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = AppColors.pastelPink.copy(alpha = if (AppColors.isDark) 0.16f else 0.55f),
+                                border = BorderStroke(1.dp, AppColors.inkPink.copy(alpha = 0.3f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = state.errorMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AppColors.textPrimary,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        }
+                        if (state.cloudBackupExists) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = AppColors.pastelAmber.copy(alpha = if (AppColors.isDark) 0.14f else 0.45f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "Existing backup: Rev ${state.cloudRevision}",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                        color = AppColors.textPrimary
+                                    )
+                                    if (state.cloudUpdatedAtMs > 0L) {
+                                        Text(
+                                            text = "Saved: ${formatBackupTime(state.cloudUpdatedAtMs)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = AppColors.textSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            text = if (state.cloudBackupExists) {
+                                "Confirming will permanently replace your existing cloud backup with this device's current local workspace and resume automatic cloud sync. This cannot be undone."
+                            } else {
+                                "No existing cloud backup was found. Confirming will upload this device's current local workspace and resume automatic cloud sync."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AppColors.textSecondary
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        enabled = !state.isUploading,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Cancel", color = AppColors.textSecondary)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    if (state.hasNewerRemoteConflict) {
+                        Button(
+                            onClick = onRestoreInstead,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AppColors.buttonColor,
+                                contentColor = AppColors.onButton
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("conflict_restore_instead_button")
+                        ) {
+                            Text("Restore from Cloud")
+                        }
+                    } else {
+                        Button(
+                            onClick = onConfirmReplace,
+                            enabled = !state.isCheckingRemote && !state.isUploading && !state.hasNewerRemoteConflict && state.errorMessage.isNullOrBlank(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AppColors.danger,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("confirm_resume_sync_replace_button")
+                        ) {
+                            if (state.isUploading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Uploading…")
+                            } else {
+                                Text("Replace & Resume")
+                            }
+                        }
+                    }
                 }
             }
         }
